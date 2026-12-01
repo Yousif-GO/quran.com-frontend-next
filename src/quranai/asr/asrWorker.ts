@@ -7,7 +7,7 @@ import {
   buildNoSpeechResult,
   computeStarsFromGrade,
   evaluateTurn,
-  greedyDecodeCtc,
+  greedyCtcDecode,
   parseVocabBundle,
 } from './quranRecitationGrader';
 
@@ -177,8 +177,7 @@ async function processStreamingChunk(requestId: number, pcmChunk: Float32Array):
   }
 
   const logprobs = await runModelLogprobs(prep.features, prep.numFrames);
-  const decodedText = greedyDecodeCtc(logprobs, vocabTokens, blankId);
-  const words = decodedText.trim().split(/\s+/).filter(Boolean);
+  const words = greedyCtcDecode(logprobs, vocabTokens, blankId);
   if (words.length > 0) {
     lastDecodedWords = words;
   }
