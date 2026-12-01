@@ -11,7 +11,7 @@ import FooterThemeSwitcher from './FooterThemeSwitcher';
 import LanguageSelector from '@/components/Navbar/LanguageSelector';
 import Link, { LinkVariant } from '@/dls/Link/Link';
 import { toLocalizedDate } from '@/utils/locale';
-import { ROUTES } from '@/utils/navigation';
+import { ABOUT_US_URL, ROUTES } from '@/utils/navigation';
 
 const BottomSection = () => {
   const { t, lang } = useTranslation('common');
@@ -28,14 +28,18 @@ const BottomSection = () => {
     <div className={styles.bottomSectionContainer}>
       <div>
         <div className={styles.bottomLinks}>
-          <Link href={ROUTES.SITEMAP} shouldPrefetch={false} isNewTab>
-            {t('sitemap')}
+          <Link href={ABOUT_US_URL} shouldPrefetch={false}>
+            {t('about')}
           </Link>
-          <Link href={ROUTES.PRIVACY} shouldPrefetch={false} isNewTab>
+          <Link href={ROUTES.PRIVACY} shouldPrefetch={false}>
             {t('privacy')}
           </Link>
-          <Link href={ROUTES.TERMS} shouldPrefetch={false} isNewTab>
-            {t('terms-and-conditions')}
+          <Link
+            href="https://github.com/Yousif-GO/quran.com-frontend-next"
+            shouldPrefetch={false}
+            isNewTab
+          >
+            GitHub
           </Link>
         </div>
         <div className={styles.copyright}>
@@ -43,23 +47,9 @@ const BottomSection = () => {
           <Link href="https://quranai.live" variant={LinkVariant.Highlight} shouldPrefetch={false}>
             QuranAI.live
           </Link>
-          {' · '}Built with gratitude upon{' '}
-          <Link
-            href="https://quran.com"
-            variant={LinkVariant.Highlight}
-            shouldPrefetch={false}
-            isNewTab
-          >
-            Quran.com
-          </Link>
-          {' · '}
-          <Link
-            href="https://github.com/Yousif-GO/quran.com-frontend-next"
-            variant={LinkVariant.Highlight}
-            shouldPrefetch={false}
-            isNewTab
-          >
-            GitHub
+          {' · '}Free, Ad-Free &amp; Open Source{' · '}
+          <Link href={ABOUT_US_URL} variant={LinkVariant.Highlight} shouldPrefetch={false}>
+            About &amp; Credits
           </Link>
         </div>
       </div>

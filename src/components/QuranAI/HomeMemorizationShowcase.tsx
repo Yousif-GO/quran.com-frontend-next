@@ -58,7 +58,7 @@ const HomeMemorizationShowcase: React.FC = () => {
           </span>
         </Link>
 
-        <Link href="/kids" className={styles.card}>
+        <Link href="/" className={styles.card}>
           <div>
             <div className={styles.cardTop}>
               <CrescentIslandIcon size={26} />

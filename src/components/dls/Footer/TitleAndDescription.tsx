@@ -1,7 +1,7 @@
+/* eslint-disable i18next/no-literal-string */
 import styles from './Footer.module.scss';
 
 import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
-/* eslint-disable i18next/no-literal-string */
 import Link, { LinkVariant } from '@/dls/Link/Link';
 
 const TitleAndDescription = () => (
@@ -13,20 +13,8 @@ const TitleAndDescription = () => (
       <div className={styles.title}>QuranAI.live</div>
     </div>
     <p className={styles.description}>
-      A free, non-profit, 100% private on-device Quran memorization &amp; live recitation web app
-      built with gratitude upon the open-source{' '}
-      <Link href="https://quran.com" variant={LinkVariant.Blend} isNewTab>
-        Quran.com
-      </Link>{' '}
-      (
-      <Link
-        href="https://github.com/quran/quran.com-frontend-next"
-        variant={LinkVariant.Blend}
-        isNewTab
-      >
-        quran.com-frontend-next
-      </Link>
-      ) foundation and powered by open{' '}
+      A free, ad-free, non-profit, 100% private on-device Quran memorization &amp; live recitation
+      web app powered by open{' '}
       <Link
         href="https://huggingface.co/yousifgamalo/quran-asr-onnx"
         variant={LinkVariant.Blend}
@@ -34,7 +22,7 @@ const TitleAndDescription = () => (
       >
         Tilawi Quran ASR ONNX
       </Link>{' '}
-      models.
+      models running locally in your browser.
     </p>
   </div>
 );

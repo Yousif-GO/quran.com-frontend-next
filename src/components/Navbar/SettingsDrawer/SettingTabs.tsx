@@ -155,7 +155,7 @@ const SettingTabs = ({ activeTab = SettingsTab.Arabic, onTabChange }: SettingTab
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <Link
-                      href="/kids"
+                      href="/"
                       onClick={() => dispatch(setIsSettingsDrawerOpen(false))}
                       style={{
                         flex: 1,

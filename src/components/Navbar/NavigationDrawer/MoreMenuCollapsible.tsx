@@ -1,3 +1,4 @@
+/* eslint-disable i18next/no-literal-string */
 import React from 'react';
 
 import useTranslation from 'next-translate/useTranslation';
@@ -9,12 +10,7 @@ import IconArrowRight from '@/icons/arrow-right.svg';
 import IconCaretDown from '@/icons/caret-down.svg';
 import IconSquareMore from '@/icons/square-more.svg';
 import { logEvent } from '@/utils/eventLogger';
-import {
-  ABOUT_US_URL,
-  EXTERNAL_ROUTES,
-  PRODUCT_UPDATES_URL,
-  SUPPORT_URL,
-} from '@/utils/navigation';
+import { ABOUT_US_URL } from '@/utils/navigation';
 
 interface MenuItem {
   title: string;
@@ -34,29 +30,23 @@ interface MoreMenuCollapsibleProps {
 
 const MENUS: MenuItem[] = [
   {
-    title: 'about',
+    title: 'About & Open-Source Credits',
     icon: <IconArrowRight />,
     href: ABOUT_US_URL,
     eventName: 'navigation_drawer_about',
   },
   {
-    title: 'product-updates',
+    title: 'Privacy (100% On-Device)',
     icon: <IconArrowRight />,
-    href: PRODUCT_UPDATES_URL,
-    eventName: 'navigation_drawer_product_updates',
+    href: '/privacy',
+    eventName: 'navigation_drawer_privacy',
   },
   {
-    title: 'feedback',
+    title: 'Contact & Issues (GitHub)',
     icon: <IconArrowRight />,
-    href: EXTERNAL_ROUTES.FEEDBACK,
+    href: 'https://github.com/Yousif-GO/quran.com-frontend-next/issues',
     eventName: 'navigation_drawer_feedback',
     isExternalLink: true,
-  },
-  {
-    title: 'help',
-    icon: <IconArrowRight />,
-    href: SUPPORT_URL,
-    eventName: 'navigation_drawer_help',
   },
 ];
 
@@ -102,7 +92,7 @@ const MoreMenuCollapsible: React.FC<MoreMenuCollapsibleProps> = ({
             {MENUS.map((menu) => (
               <NavigationDrawerItem
                 key={menu.eventName}
-                title={t(menu.title)}
+                title={menu.title}
                 titleClassName={itemTitleClassName}
                 icon={menu.icon}
                 href={menu.href}

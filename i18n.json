@@ -23,7 +23,8 @@
   "defaultLocale": "en",
   "pages": {
     "*": ["common", "error", "radio", "quick-links", "onboarding", "login"],
-    "/": ["home", "radio", "collection", "reading-goal", "reciter", "learn"],
+    "/": ["quran-reader"],
+    "/quran": ["home", "quran-reader"],
     "/reading-goal": ["reading-goal", "reciter"],
     "/my-learning-plans": ["learn"],
     "/learning-plans": ["learn"],

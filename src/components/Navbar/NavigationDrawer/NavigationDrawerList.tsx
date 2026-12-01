@@ -8,23 +8,13 @@ import NavigationDrawerItem from './NavigationDrawerItem';
 import OurProjectsCollapsible from './OurProjectsCollapsible';
 
 import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
-import useGetContinueReadingUrl from '@/hooks/useGetContinueReadingUrl';
-import IconApps from '@/icons/apps.svg';
 import IconBookmarkFilled from '@/icons/bookmark_filled.svg';
-import IconCode from '@/icons/code.svg';
 import IconHeadphonesFilled from '@/icons/headphones-filled.svg';
 import IconHome from '@/icons/home.svg';
 import IconSchool from '@/icons/school.svg';
 import { setIsNavigationDrawerOpen } from '@/redux/slices/navbar';
 import { logButtonClick } from '@/utils/eventLogger';
-import {
-  APPS_URL,
-  DEVELOPERS_URL,
-  getMyQuranNavigationUrl,
-  LEARNING_PLANS_URL,
-  RADIO_URL,
-  RECITERS_URL,
-} from '@/utils/navigation';
+import { RADIO_URL, RECITERS_URL } from '@/utils/navigation';
 
 interface NavigationDrawerListProps {
   accordionHeaderClassName?: string;
@@ -43,7 +33,6 @@ const NavigationDrawerList: React.FC<NavigationDrawerListProps> = ({
 }) => {
   const { lang, t } = useTranslation('common');
   const dispatch = useDispatch();
-  const continueReadingUrl = useGetContinueReadingUrl();
 
   const isArabic = lang.startsWith('ar');
 
@@ -51,39 +40,27 @@ const NavigationDrawerList: React.FC<NavigationDrawerListProps> = ({
     {
       title: isArabic ? 'وضع الأطفال — جزر التقدم' : 'Kids Mode — Progress Islands',
       icon: <CrescentIslandIcon size={20} />,
-      href: '/kids',
+      href: '/',
       eventName: 'navigation_drawer_kids_mode',
       isEvent: true,
     },
     {
-      title: isArabic ? 'المعلم التفاعلي (استمع وردد)' : 'Memorization Classroom',
+      title: isArabic ? 'المعلم التفاعلي (استمع وردد)' : 'Listen & Repeat Classroom',
       icon: <IconSchool />,
       href: '/kids/lesson?surah=1&ayah=1&mode=listen_repeat',
       eventName: 'navigation_drawer_classroom',
+    },
+    {
+      title: isArabic ? 'الوضع العادي — المصحف الشريف' : 'Normal Quran Reader',
+      icon: <IconHome />,
+      href: '/quran',
+      eventName: 'navigation_drawer_normal_reader',
     },
     {
       title: isArabic ? 'بطاقات المراجعة المتباعدة' : 'Memory Flashcards',
       icon: <IconBookmarkFilled />,
       href: '/flashcards',
       eventName: 'navigation_drawer_flashcards',
-    },
-    {
-      title: t('read'),
-      icon: <IconHome />,
-      href: continueReadingUrl,
-      eventName: 'navigation_drawer_read',
-    },
-    {
-      title: t('learn'),
-      icon: <IconSchool />,
-      href: LEARNING_PLANS_URL,
-      eventName: 'navigation_drawer_learn',
-    },
-    {
-      title: t('my-quran'),
-      icon: <IconBookmarkFilled />,
-      href: getMyQuranNavigationUrl(),
-      eventName: 'navigation_drawer_my_quran',
     },
     {
       title: t('quran-radio'),
@@ -96,18 +73,6 @@ const NavigationDrawerList: React.FC<NavigationDrawerListProps> = ({
       icon: <IconHeadphonesFilled />,
       href: RECITERS_URL,
       eventName: 'navigation_drawer_reciters',
-    },
-    {
-      title: t('quran-apps'),
-      icon: <IconApps />,
-      href: APPS_URL,
-      eventName: 'navigation_drawer_quran_apps',
-    },
-    {
-      title: t('developers'),
-      icon: <IconCode />,
-      href: DEVELOPERS_URL,
-      eventName: 'navigation_drawer_developers',
     },
   ];
 

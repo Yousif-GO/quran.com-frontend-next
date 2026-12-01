@@ -68,7 +68,7 @@ const HomePageHero = () => {
                 letterSpacing: '0.015em',
               }}
             >
-              On-Device AI Quran Memorization · Built with gratitude upon Quran.com
+              Free, Ad-Free, 100% On-Device AI Quran Memorization &amp; Reader
             </div>
           </div>
           <SearchInput

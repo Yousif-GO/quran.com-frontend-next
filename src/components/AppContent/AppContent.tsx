@@ -15,7 +15,6 @@ import Navbar from '@/components/Navbar/Navbar';
 import Footer from '@/dls/Footer/Footer';
 import useAuthData from '@/hooks/auth/useAuthData';
 import useShowNavbar from '@/hooks/useShowNavbar';
-import { selectIsBannerVisible } from '@/redux/slices/banner';
 import {
   selectIsLanguageDrawerOpen,
   selectIsNavigationDrawerOpen,
@@ -39,9 +38,9 @@ function AppContent({ Component, pageProps }: AppContentProps) {
   const isNavigationDrawerOpen = useSelector(selectIsNavigationDrawerOpen);
   const isSettingsDrawerOpen = useSelector(selectIsSettingsDrawerOpen);
   const isLanguageDrawerOpen = useSelector(selectIsLanguageDrawerOpen);
-  const isBannerVisible = useSelector(selectIsBannerVisible);
   const isEmbedPage = router.pathname === '/embed/v1';
-  const isKidsFullscreen = router.pathname === '/kids' || router.pathname.startsWith('/kids/');
+  const isKidsFullscreen =
+    router.pathname === '/' || router.pathname === '/kids' || router.pathname.startsWith('/kids/');
 
   if (isEmbedPage) {
     return <Component {...pageProps} />;
@@ -50,8 +49,8 @@ function AppContent({ Component, pageProps }: AppContentProps) {
   return (
     <div
       className={classNames({
-        bannerActive: !isKidsFullscreen && isBannerVisible,
-        desktopStandaloneBannerActive: !isKidsFullscreen && isBannerVisible,
+        bannerActive: false,
+        desktopStandaloneBannerActive: false,
         navbarVisible: !isKidsFullscreen && showNavbar,
         navbarHidden: isKidsFullscreen || !showNavbar,
       })}

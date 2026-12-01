@@ -564,7 +564,7 @@ const KidsLessonPage: NextPage = () => {
       starsEarnedThisSession: sessionStarsEarned,
       badgeTierEarned: sessionBestBadge,
     });
-    router.push('/kids');
+    router.push('/');
   };
 
   const handleMicOrbClick = () => {

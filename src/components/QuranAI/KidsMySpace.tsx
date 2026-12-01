@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import classNames from 'classnames';
+import Link from 'next/link';
 
 import styles from './KidsMode.module.scss';
 
@@ -558,6 +559,44 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* 7. Open-Source, Free & Privacy Links */}
+      <div className={styles.card}>
+        <h3 className={styles.cardTitle}>
+          {isArabic
+            ? 'مفتوح المصدر · بدون إعلانات · خاص ١٠٠٪'
+            : 'Open Source · Ad-Free · 100% Private'}
+        </h3>
+        <p className={styles.cardDesc}>
+          {isArabic
+            ? 'لا إعلانات ولا تتبع ولا رفع لأي تسجيل صوتي. جميع نماذج التسميع تعمل محلياً على جهازك.'
+            : 'No ads, no tracking, and zero cloud audio upload. Open-source and free for every learner.'}
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Link href="/about-us" className={styles.exitBtn}>
+            {isArabic ? 'عن المشروع والمصادر' : 'About & Open-Source Credits'}
+          </Link>
+          <Link href="/privacy" className={styles.exitBtn}>
+            {isArabic ? 'سياسة الخصوصية' : 'Privacy Policy'}
+          </Link>
+          <a
+            href="https://github.com/Yousif-GO/quran.com-frontend-next"
+            target="_blank"
+            rel="noreferrer"
+            className={styles.exitBtn}
+          >
+            GitHub
+          </a>
+          <a
+            href="https://github.com/Yousif-GO/quran-teacher"
+            target="_blank"
+            rel="noreferrer"
+            className={styles.exitBtn}
+          >
+            {isArabic ? 'تطبيق أندرويد' : 'Android App'}
+          </a>
+        </div>
       </div>
     </div>
   );

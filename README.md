@@ -25,13 +25,13 @@
 
 ## Key Features
 
-- **Normal Mode Memorization & Live Recitation (*Tasmee'*):**
-  - Uncluttered Quran reading with in-place Mushaf word hiding (`opacity: 0`, Tajweed V4 COLR-safe) preserving `﴿١﴾` Ayah end medallions across all **5 Reveal Modes**: *Word by Word*, *Single Word*, *Word Window*, *Full Ayah*, and *Single Word Tajweed*, plus Memorization Range Repetition.
-  - **Live Recitation (*Tasmee'*)** armed in `READY` state with a calm matte dark microphone housing whose glyph glows emerald on live voice activity, streaming 100% locally in-browser via ONNX Runtime Web WASM (`fastconformer_quran_streaming_int8.onnx`).
-- **Kids Mode (`/kids`) — Crescent Island & Progress Islands:**
-  - Interactive 30-Juz archipelago (*Juz 'Amma*, *Juz 29*, and *All 30 Juz Seas*) with 3D stepping-stone islands, Diamond/Gold/Silver medallions, Milestone Gates, animated Explorer Boat, Welcome-Back Sea Ribbon, and Island Launch Sheet.
+- **Kids Mode Default Front Page (`/` & `/kids`) — Crescent Island & Progress Islands:**
+  - Opens directly into the ad-free, distraction-free interactive 30-Juz archipelago (*Juz 'Amma*, *Juz 29*, and *All 30 Juz Seas*) with 3D stepping-stone islands, Diamond/Gold/Silver medallions, Milestone Gates, animated Explorer Boat, Welcome-Back Sea Ribbon, and Island Launch Sheet.
   - **Rewards Vault** with learner ranks (*Little Sprout → Master Hafiz*), stars, streaks, and medallion filters.
   - **My Space** with editable local-only learner profile, teacher reciter selection (**Sheikh Al-Husary Muallim** & **Sheikh Al-Minshawi Teacher & Kids**), pass threshold (`70/80/90%`), Ayah/Surah repeats (`1×–10×`), Repeat-From-First-Mistake, Offline AI Models cache manager, and **Per-Surah Tricky-Word Analytics** with `0.75×` Slow-Mo Sheikh word replay.
+- **Normal Mode Quran Reader (`/quran` & `/[chapterId]`) — Memorization & Live Recitation (*Tasmee'*):**
+  - Clean Quran reading with in-place Mushaf word hiding (`opacity: 0`, Tajweed V4 COLR-safe) preserving `﴿١﴾` Ayah end medallions across all **5 Reveal Modes**: *Word by Word*, *Single Word*, *Word Window*, *Full Ayah*, and *Single Word Tajweed*, plus Memorization Range Repetition.
+  - **Live Recitation (*Tasmee'*)** armed in `READY` state with a calm matte dark microphone housing whose glyph glows emerald on live voice activity, streaming 100% locally in-browser via ONNX Runtime Web WASM (`fastconformer_quran_streaming_int8.onnx`).
 - **Interactive Listen & Repeat Memorization Classroom (`/kids/lesson`):**
   - Mimics a real *halaqah* memorization session: Sheikh natural *waqf* phrase playback (`everyayah.com`) → optional Minshawi children chorus → child recitation with `220 ms` speaker-drain guard + live streaming reveal + VAD waveform → full-utterance ONNX grading (`fastconformer_quran_int8.onnx`) with word-level feedback pills (`✓`, `حركة`, `خطأ`, `نسيان`), tap-any-word `0.75×` Slow-Mo replay, and Repeat-From-First-Mistake retry.
   - Also supports **Recite & Reveal** (*Tasmee'*) mode for stress-free blank-to-revealed recitation.

@@ -1,21 +1,16 @@
 /* eslint-disable max-lines */
 /* eslint-disable i18next/no-literal-string */
-/* eslint-disable jsx-a11y/anchor-has-content */
-/* eslint-disable jsx-a11y/control-has-associated-label */
-import Image from 'next/image';
-import Trans from 'next-translate/Trans';
 import useTranslation from 'next-translate/useTranslation';
 
 import styles from './contentPage.module.scss';
 
 import NextSeoWrapper from '@/components/NextSeoWrapper';
 import PageContainer from '@/components/PageContainer';
-import Link, { LinkVariant } from '@/dls/Link/Link';
-import { getBlurDataUrl } from '@/utils/image';
 import { getLanguageAlternates } from '@/utils/locale';
 import { getCanonicalUrl } from '@/utils/navigation';
 
 const path = '/about-us';
+
 const AboutUsPage = () => {
   const { t, lang } = useTranslation('about');
 
@@ -30,30 +25,20 @@ const AboutUsPage = () => {
         <div className={styles.contentPage}>
           <h1>About QuranAI.live</h1>
           <p>
-            <strong>QuranAI.live</strong> is a free, non-profit, 100% private open-source Quran
-            reading and interactive memorization platform built with deep gratitude upon{' '}
-            <a href="https://quran.com" target="_blank" rel="noreferrer">
-              Quran.com
-            </a>{' '}
-            (
-            <a
-              href="https://github.com/quran/quran.com-frontend-next"
-              target="_blank"
-              rel="noreferrer"
-            >
-              quran/quran.com-frontend-next
-            </a>
-            ). It brings an interactive Sheikh–student <strong>Listen &amp; Repeat</strong>{' '}
-            memorization classroom, a dedicated <strong>Kids Mode (Progress Islands)</strong>,{' '}
+            <strong>QuranAI.live</strong> is a truly free, ad-free, non-profit, open-source Quran
+            memorization and reading web application. It brings an interactive Sheikh–student{' '}
+            <strong>Listen &amp; Repeat</strong> memorization classroom, a dedicated{' '}
+            <strong>Kids Mode (Progress Islands)</strong>,{' '}
             <strong>Live Recitation (Tasmee&apos;)</strong>, and{' '}
-            <strong>Spaced-Repetition Memory Flashcards</strong> directly to your browser —
-            completely locally with zero cloud audio uploads.
+            <strong>Spaced-Repetition Memory Flashcards</strong> directly into your browser — with
+            all voice recognition running <strong>100% locally on your device</strong> and zero
+            cloud audio uploads.
           </p>
 
           <h2 className={styles.heading}>Open-Source Repositories &amp; Open Quran ASR Models</h2>
           <ul className={styles.list}>
             <li>
-              <strong>Web Source &amp; Issues:</strong>{' '}
+              <strong>QuranAI.live Web Source, Contact &amp; Contributions:</strong>{' '}
               <a
                 href="https://github.com/Yousif-GO/quran.com-frontend-next"
                 target="_blank"
@@ -63,13 +48,15 @@ const AboutUsPage = () => {
               </a>
             </li>
             <li>
-              <strong>Android Companion App (Quran Teacher):</strong>{' '}
+              <strong>Quran Teacher Android Companion App:</strong>{' '}
               <a href="https://github.com/Yousif-GO/quran-teacher" target="_blank" rel="noreferrer">
                 github.com/Yousif-GO/quran-teacher
               </a>
             </li>
             <li>
-              <strong>Open Quran FastConformer ONNX Models (CC-BY-NC-4.0, Free):</strong>{' '}
+              <strong>
+                Tilawi Quran FastConformer ONNX Models (CC-BY-NC-4.0, Free &amp; Open):
+              </strong>{' '}
               <a
                 href="https://huggingface.co/yousifgamalo/quran-asr-onnx"
                 target="_blank"
@@ -77,135 +64,63 @@ const AboutUsPage = () => {
               >
                 huggingface.co/yousifgamalo/quran-asr-onnx
               </a>{' '}
-              — trained on 99,782 dual-decoder consensus-curated clips (4.72% CTC / 2.99% RNNT WER
-              offline; 32.6× real-time strictly-causal streaming).
+              — fine-tuned on 99,782 dual-decoder consensus-curated 16 kHz clips (4.72% CTC / 2.99%
+              RNNT WER offline; 32.6× real-time strictly-causal streaming).
+            </li>
+          </ul>
+
+          <h2 className={styles.heading}>100% On-Device Privacy</h2>
+          <p>
+            No ads, no trackers, no required login, and zero cloud voice servers. When you or your
+            child recite, audio frames stay strictly inside volatile browser RAM while ONNX Runtime
+            Web grades or reveals words locally, and are immediately discarded after each turn.
+            Progress, medallions, tricky-word analytics, and flashcards live solely in your
+            browser&apos;s local storage.
+          </p>
+
+          <h2 className={styles.heading}>Reference &amp; Upstream Open-Source Credits</h2>
+          <p>
+            <strong>QuranAI.live</strong> is built with deep gratitude upon the open-source Mushaf
+            reader foundation and community work of{' '}
+            <a href="https://quran.com" target="_blank" rel="noreferrer">
+              Quran.com
+            </a>{' '}
+            and{' '}
+            <a href="https://quran.foundation" target="_blank" rel="noreferrer">
+              Quran Foundation
+            </a>
+            :
+          </p>
+          <ul className={styles.list}>
+            <li>
+              <strong>Upstream Web Codebase Reference:</strong>{' '}
+              <a
+                href="https://github.com/quran/quran.com-frontend-next"
+                target="_blank"
+                rel="noreferrer"
+              >
+                github.com/quran/quran.com-frontend-next
+              </a>{' '}
+              — thank you to all Quran.com maintainers and contributors.
             </li>
             <li>
-              <strong>Upstream Open-Source Foundation:</strong>{' '}
-              <a href="https://quran.com" target="_blank" rel="noreferrer">
-                Quran.com
+              <strong>Quranic Text &amp; Typography:</strong>{' '}
+              <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noreferrer">
+                King Fahd Glorious Quran Printing Complex
               </a>{' '}
-              &amp;{' '}
-              <a href="https://quran.foundation" target="_blank" rel="noreferrer">
-                Quran Foundation
+              and{' '}
+              <a href="https://tanzil.net/" target="_blank" rel="noreferrer">
+                Tanzil Project
               </a>
               .
             </li>
-          </ul>
-
-          <h2 className={styles.heading}>{t('our-mission.title')}</h2>
-          <p>{t('our-mission.desc')}</p>
-
-          <h2 className={styles.heading}>{t('key-features.title')}</h2>
-          <p>{t('key-features.desc')}</p>
-          <ul className={styles.list}>
-            {Array.isArray(t('key-features.features', {}, { returnObjects: true }))
-              ? (t('key-features.features', {}, { returnObjects: true }) as string[]).map(
-                  (feature, index) => (
-                    // eslint-disable-next-line react/no-array-index-key
-                    <li key={`feature-${index}`}>{feature}</li>
-                  ),
-                )
-              : null}
-          </ul>
-
-          <h2 className={styles.heading}>{t('who-we-are.title')}</h2>
-          <p>
-            <Trans
-              i18nKey="about:who-we-are.desc"
-              components={{
-                link: <Link href="https://quran.foundation" variant={LinkVariant.Blend} isNewTab />,
-              }}
-            />
-          </p>
-
-          <h2 className={styles.heading}>{t('global-effort.title')}</h2>
-          <p>{t('global-effort.desc')}</p>
-
-          <h2 className={styles.heading}>{t('credits.title')}</h2>
-          <p>{t('credits.desc')}</p>
-          <ul className={styles.list}>
             <li>
-              <Trans
-                i18nKey="about:credits.tanzil"
-                components={[
-                  <a key={0} target="_blank" href="https://tanzil.net/" rel="noreferrer" />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.quran-complex"
-                components={[
-                  <a
-                    key={0}
-                    target="_blank"
-                    href="https://qurancomplex.gov.sa/"
-                    rel="noreferrer"
-                  />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.quran-align"
-                components={[
-                  <a
-                    key={0}
-                    target="_blank"
-                    href="https://github.com/cpfair/quran-align"
-                    rel="noreferrer"
-                  />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.quran-enc"
-                components={[
-                  <a
-                    key={0}
-                    target="_blank"
-                    href="https://quranenc.com/en/home"
-                    rel="noreferrer"
-                  />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.zekr"
-                components={[
-                  <a key={0} target="_blank" href="https://zekr.org" rel="noreferrer" />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.tarteel"
-                components={[
-                  <a key={0} target="_blank" href="https://tarteel.ai/" rel="noreferrer" />,
-                ]}
-              />
-            </li>
-            <li>
-              <Trans
-                i18nKey="about:credits.lokalize"
-                components={[
-                  <a key={0} target="_blank" href="https://lokalise.com/" rel="noreferrer" />,
-                ]}
-              />
-              <div className={styles.image}>
-                <Image
-                  src="/images/lokalize.png"
-                  layout="fixed"
-                  width={300}
-                  height={70}
-                  placeholder="blur"
-                  blurDataURL={getBlurDataUrl(300, 70)}
-                  alt="Lokalise"
-                />
-              </div>
+              <strong>Teacher Recitation Audio:</strong> Sheikh Mahmoud Khalil Al-Husary (Muallim)
+              and Sheikh Mohamed Siddiq Al-Minshawi (Teacher with Children) via{' '}
+              <a href="https://everyayah.com" target="_blank" rel="noreferrer">
+                EveryAyah.com
+              </a>
+              .
             </li>
           </ul>
         </div>

@@ -311,7 +311,7 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
           </Link>
 
           <Link
-            href="/kids"
+            href="/"
             className={classNames(styles.gatewayCard, styles.kidsGatewayCard)}
             onClick={close}
           >
