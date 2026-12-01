@@ -32,6 +32,7 @@ import persistGateHydration from './slices/persistGateHydration';
 import bookmarks from './slices/QuranReader/bookmarks';
 import contextMenu from './slices/QuranReader/contextMenu';
 import fontFaces from './slices/QuranReader/font-faces';
+import memorization from './slices/QuranReader/memorization';
 import notes from './slices/QuranReader/notes';
 import pinnedVerses from './slices/QuranReader/pinnedVerses';
 import readingPreferences from './slices/QuranReader/readingPreferences';
@@ -117,6 +118,7 @@ export const rootReducer = combineReducers({
   studyMode,
   verseActionModal,
   pinnedVerses,
+  memorization,
 });
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);

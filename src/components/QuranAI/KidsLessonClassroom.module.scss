@@ -1,0 +1,391 @@
+.lessonRoot {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #f8fafc 0%, #ecfeff 55%, #f0fdf4 100%);
+  color: #0f172a;
+  font-family: var(--font-family-figtree, system-ui, -apple-system, sans-serif);
+}
+
+:global([data-theme='dark']) .lessonRoot {
+  background: linear-gradient(180deg, #061523 0%, #0b2235 55%, #071923 100%);
+  color: #f1f5f9;
+}
+
+.topBar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px);
+  border-block-end: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+:global([data-theme='dark']) .topBar {
+  background: rgba(7, 23, 38, 0.88);
+  border-block-end-color: rgba(148, 163, 184, 0.16);
+}
+
+.backBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(14, 165, 233, 0.35);
+  background: rgba(14, 165, 233, 0.1);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms ease;
+
+  &:active {
+    transform: scale(0.96);
+  }
+}
+
+.surahHeading {
+  text-align: center;
+}
+
+.surahName {
+  font-family: var(--font-family-kitab, serif);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.ayahMeta {
+  font-size: 12px;
+  opacity: 0.75;
+  font-weight: 600;
+}
+
+.lessonMain {
+  flex: 1;
+  inline-size: 100%;
+  max-inline-size: 820px;
+  margin: 0 auto;
+  padding: 18px 16px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.07);
+  gap: 4px;
+}
+
+:global([data-theme='dark']) .segmented {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.segTab {
+  border: none;
+  border-radius: 9999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segTabActive {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.stageBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(16, 185, 129, 0.28);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+:global([data-theme='dark']) .stageBanner {
+  background: rgba(15, 39, 59, 0.88);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.stageLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.teacherAvatar {
+  inline-size: 48px;
+  block-size: 48px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #0f766e, #0ea5e9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.stageTitle {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.stageSubtitle {
+  font-size: 12.5px;
+  opacity: 0.78;
+  margin-block-start: 2px;
+}
+
+.mushafCard {
+  position: relative;
+  border-radius: 26px;
+  padding: 28px 22px;
+  background: #fffdf7;
+  color: #1c1917;
+  border: 2px solid #e7dec8;
+  box-shadow: 0 14px 36px rgba(120, 96, 48, 0.09);
+  min-block-size: 210px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+:global([data-theme='dark']) .mushafCard {
+  background: #0d2133;
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.22);
+}
+
+.wordsFlow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px 12px;
+  direction: rtl;
+  font-family: var(--font-family-kitab, 'UthmanicHafs', serif);
+  font-size: clamp(28px, 4.4vw, 40px);
+  line-height: 1.85;
+}
+
+.wordPill {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1), background-color 180ms ease,
+    border-color 180ms ease, transform 120ms ease;
+
+  &:hover {
+    background: rgba(14, 165, 233, 0.08);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+}
+
+.wordHidden {
+  border-block-end: 2px dashed rgba(100, 116, 139, 0.42);
+  border-radius: 8px;
+
+  .wordGlyph {
+    opacity: 0;
+    user-select: none;
+  }
+}
+
+.wordGlyph {
+  transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.wordActivePlayback {
+  background: rgba(14, 165, 233, 0.14);
+  border-color: rgba(14, 165, 233, 0.42);
+}
+
+.wordCorrect {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.wordTashkeel {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.wordError {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.52);
+}
+
+.wordMissing {
+  background: rgba(153, 27, 27, 0.16);
+  border-color: rgba(185, 28, 28, 0.55);
+}
+
+.wordTag {
+  font-family: var(--font-family-figtree, sans-serif);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin-block-start: 2px;
+}
+
+.ayahEndMedallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76em;
+  color: #b45309;
+  padding: 0 4px;
+  user-select: none;
+}
+
+.waveformRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  block-size: 36px;
+  margin-block-start: 12px;
+}
+
+.waveformBar {
+  inline-size: 5px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #34d399, #0ea5e9);
+  transition: height 90ms linear;
+}
+
+.scoreStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1.5px solid rgba(16, 185, 129, 0.35);
+}
+
+.scoreStripRetry {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.bottomControlDock {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.bottomControlPill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.4);
+  backdrop-filter: blur(14px);
+}
+
+.actionPillBtn {
+  block-size: 38px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background-color 140ms ease, transform 120ms ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+}
+
+.actionPillPrimary {
+  background: linear-gradient(135deg, #10b981, #0f766e);
+  border-color: transparent;
+}
+
+.celebrationOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.celebrationCard {
+  inline-size: 100%;
+  max-inline-size: 420px;
+  border-radius: 28px;
+  padding: 28px 24px;
+  text-align: center;
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  color: #0f172a;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.45);
+}
+
+:global([data-theme='dark']) .celebrationCard {
+  background: linear-gradient(180deg, #0f2940 0%, #0a1f31 100%);
+  color: #f8fafc;
+}

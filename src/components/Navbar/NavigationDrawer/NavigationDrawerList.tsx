@@ -7,16 +7,15 @@ import MoreMenuCollapsible from './MoreMenuCollapsible';
 import NavigationDrawerItem from './NavigationDrawerItem';
 import OurProjectsCollapsible from './OurProjectsCollapsible';
 
+import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
 import useGetContinueReadingUrl from '@/hooks/useGetContinueReadingUrl';
 import IconApps from '@/icons/apps.svg';
 import IconBookmarkFilled from '@/icons/bookmark_filled.svg';
 import IconCode from '@/icons/code.svg';
-import DiamondIcon from '@/icons/diamond.svg';
 import IconHeadphonesFilled from '@/icons/headphones-filled.svg';
 import IconHome from '@/icons/home.svg';
 import IconSchool from '@/icons/school.svg';
 import { setIsNavigationDrawerOpen } from '@/redux/slices/navbar';
-import Language from '@/types/Language';
 import { logButtonClick } from '@/utils/eventLogger';
 import {
   APPS_URL,
@@ -25,7 +24,6 @@ import {
   LEARNING_PLANS_URL,
   RADIO_URL,
   RECITERS_URL,
-  ROUTES,
 } from '@/utils/navigation';
 
 interface NavigationDrawerListProps {
@@ -47,14 +45,27 @@ const NavigationDrawerList: React.FC<NavigationDrawerListProps> = ({
   const dispatch = useDispatch();
   const continueReadingUrl = useGetContinueReadingUrl();
 
+  const isArabic = lang.startsWith('ar');
+
   const ITEMS = [
     {
-      title: 'Ramadan 2026',
-      icon: <DiamondIcon />,
-      href: ROUTES.RAMADAN_2026,
-      eventName: 'navigation_drawer_ramadan2026',
+      title: isArabic ? 'وضع الأطفال — جزر التقدم' : 'Kids Mode — Progress Islands',
+      icon: <CrescentIslandIcon size={20} />,
+      href: '/kids',
+      eventName: 'navigation_drawer_kids_mode',
       isEvent: true,
-      locale: Language.EN,
+    },
+    {
+      title: isArabic ? 'المعلم التفاعلي (استمع وردد)' : 'Memorization Classroom',
+      icon: <IconSchool />,
+      href: '/kids/lesson?surah=1&ayah=1&mode=listen_repeat',
+      eventName: 'navigation_drawer_classroom',
+    },
+    {
+      title: isArabic ? 'بطاقات المراجعة المتباعدة' : 'Memory Flashcards',
+      icon: <IconBookmarkFilled />,
+      href: '/flashcards',
+      eventName: 'navigation_drawer_flashcards',
     },
     {
       title: t('read'),
@@ -110,21 +121,16 @@ const NavigationDrawerList: React.FC<NavigationDrawerListProps> = ({
 
   return (
     <>
-      {ITEMS.map((item) => {
-        if (item.locale && lang !== item.locale) {
-          return null;
-        }
-        return (
-          <NavigationDrawerItem
-            key={item.eventName}
-            title={item.title}
-            icon={item.icon}
-            href={item.href}
-            onClick={() => handleItemClick(item.eventName)}
-            isEvent={item.isEvent}
-          />
-        );
-      })}
+      {ITEMS.map((item) => (
+        <NavigationDrawerItem
+          key={item.eventName}
+          title={item.title}
+          icon={item.icon}
+          href={item.href}
+          onClick={() => handleItemClick(item.eventName)}
+          isEvent={item.isEvent}
+        />
+      ))}
       <MoreMenuCollapsible
         onItemClick={handleItemClick}
         headerClassName={accordionHeaderClassName}

@@ -1,4 +1,5 @@
 /* eslint-disable max-lines */
+/* eslint-disable i18next/no-literal-string */
 /* eslint-disable jsx-a11y/anchor-has-content */
 /* eslint-disable jsx-a11y/control-has-associated-label */
 import Image from 'next/image';
@@ -27,10 +28,70 @@ const AboutUsPage = () => {
       />
       <PageContainer>
         <div className={styles.contentPage}>
-          <h1>{t('common:about')}</h1>
+          <h1>About QuranAI.live</h1>
           <p>
-            <Trans i18nKey="about:main-description" />
+            <strong>QuranAI.live</strong> is a free, non-profit, 100% private open-source Quran
+            reading and interactive memorization platform built with deep gratitude upon{' '}
+            <a href="https://quran.com" target="_blank" rel="noreferrer">
+              Quran.com
+            </a>{' '}
+            (
+            <a
+              href="https://github.com/quran/quran.com-frontend-next"
+              target="_blank"
+              rel="noreferrer"
+            >
+              quran/quran.com-frontend-next
+            </a>
+            ). It brings an interactive Sheikh–student <strong>Listen &amp; Repeat</strong>{' '}
+            memorization classroom, a dedicated <strong>Kids Mode (Progress Islands)</strong>,{' '}
+            <strong>Live Recitation (Tasmee&apos;)</strong>, and{' '}
+            <strong>Spaced-Repetition Memory Flashcards</strong> directly to your browser —
+            completely locally with zero cloud audio uploads.
           </p>
+
+          <h2 className={styles.heading}>Open-Source Repositories &amp; Open Quran ASR Models</h2>
+          <ul className={styles.list}>
+            <li>
+              <strong>Web Source &amp; Issues:</strong>{' '}
+              <a
+                href="https://github.com/Yousif-GO/quran.com-frontend-next"
+                target="_blank"
+                rel="noreferrer"
+              >
+                github.com/Yousif-GO/quran.com-frontend-next
+              </a>
+            </li>
+            <li>
+              <strong>Android Companion App (Quran Teacher):</strong>{' '}
+              <a href="https://github.com/Yousif-GO/quran-teacher" target="_blank" rel="noreferrer">
+                github.com/Yousif-GO/quran-teacher
+              </a>
+            </li>
+            <li>
+              <strong>Open Quran FastConformer ONNX Models (CC-BY-NC-4.0, Free):</strong>{' '}
+              <a
+                href="https://huggingface.co/yousifgamalo/quran-asr-onnx"
+                target="_blank"
+                rel="noreferrer"
+              >
+                huggingface.co/yousifgamalo/quran-asr-onnx
+              </a>{' '}
+              — trained on 99,782 dual-decoder consensus-curated clips (4.72% CTC / 2.99% RNNT WER
+              offline; 32.6× real-time strictly-causal streaming).
+            </li>
+            <li>
+              <strong>Upstream Open-Source Foundation:</strong>{' '}
+              <a href="https://quran.com" target="_blank" rel="noreferrer">
+                Quran.com
+              </a>{' '}
+              &amp;{' '}
+              <a href="https://quran.foundation" target="_blank" rel="noreferrer">
+                Quran Foundation
+              </a>
+              .
+            </li>
+          </ul>
 
           <h2 className={styles.heading}>{t('our-mission.title')}</h2>
           <p>{t('our-mission.desc')}</p>

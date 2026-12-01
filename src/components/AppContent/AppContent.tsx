@@ -41,6 +41,7 @@ function AppContent({ Component, pageProps }: AppContentProps) {
   const isLanguageDrawerOpen = useSelector(selectIsLanguageDrawerOpen);
   const isBannerVisible = useSelector(selectIsBannerVisible);
   const isEmbedPage = router.pathname === '/embed/v1';
+  const isKidsFullscreen = router.pathname === '/kids' || router.pathname.startsWith('/kids/');
 
   if (isEmbedPage) {
     return <Component {...pageProps} />;
@@ -49,17 +50,17 @@ function AppContent({ Component, pageProps }: AppContentProps) {
   return (
     <div
       className={classNames({
-        bannerActive: isBannerVisible,
-        desktopStandaloneBannerActive: isBannerVisible,
-        navbarVisible: showNavbar,
-        navbarHidden: !showNavbar,
+        bannerActive: !isKidsFullscreen && isBannerVisible,
+        desktopStandaloneBannerActive: !isKidsFullscreen && isBannerVisible,
+        navbarVisible: !isKidsFullscreen && showNavbar,
+        navbarHidden: isKidsFullscreen || !showNavbar,
       })}
     >
       <AuthRedirects />
       <UserAccountModal announcement={userData?.announcement} consents={userData?.consents} />
       <DefaultSeo {...createSEOConfig({ locale, description: t('default-description') })} />
       <GlobalListeners />
-      {!isAuth && <Navbar />}
+      {!isAuth && !isKidsFullscreen && <Navbar />}
       <DeveloperUtility />
       <div
         className={classNames(styles.contentContainer, {
@@ -72,8 +73,8 @@ function AppContent({ Component, pageProps }: AppContentProps) {
       >
         <Component {...pageProps} />
       </div>
-      <AudioPlayer />
-      {!isAuth && <Footer />}
+      {!isKidsFullscreen && <AudioPlayer />}
+      {!isAuth && !isKidsFullscreen && <Footer />}
     </div>
   );
 }

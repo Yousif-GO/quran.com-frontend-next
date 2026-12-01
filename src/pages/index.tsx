@@ -21,6 +21,7 @@ import MobileHomepageSections from '@/components/HomePage/MobileHomepageSections
 import QuranInYearSection from '@/components/HomePage/QuranInYearSection';
 import ReadingSection from '@/components/HomePage/ReadingSection';
 import NextSeoWrapper from '@/components/NextSeoWrapper';
+import HomeMemorizationShowcase from '@/components/QuranAI/HomeMemorizationShowcase';
 import { selectIsHomepageBannerVisible } from '@/redux/slices/fundraisingBanner';
 import { isLoggedIn } from '@/utils/auth/login';
 import { getAllChaptersData } from '@/utils/chapter';
@@ -59,6 +60,9 @@ const Index: NextPage<IndexProps> = ({
         <div className={styles.flow}>
           <HomePageHero />
           <div className={styles.bodyContainer}>
+            <div className={classNames(styles.flowItem, styles.fullWidth, styles.homepageCard)}>
+              <HomeMemorizationShowcase />
+            </div>
             <div className={classNames(styles.flowItem, styles.fullWidth, styles.homepageCard)}>
               <ReadingSection />
             </div>

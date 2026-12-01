@@ -1,7 +1,9 @@
+/* eslint-disable max-lines */
 import React from 'react';
 
 import classNames from 'classnames';
-import { useSelector } from 'react-redux';
+import useTranslation from 'next-translate/useTranslation';
+import { useDispatch, useSelector } from 'react-redux';
 
 import PinnedVersesBar from '../PinnedVersesBar';
 import ReadingModeToggle from '../ReadingPreferenceSwitcher/ReadingModeToggle';
@@ -17,6 +19,10 @@ import styles from './styles/ContextMenu.module.scss';
 
 import useIsMobile from '@/hooks/useIsMobile';
 import { SwitcherContext } from '@/hooks/useReadingPreferenceSwitcher';
+import {
+  selectMemorization,
+  setMemorizationOptionsOpen,
+} from '@/redux/slices/QuranReader/memorization';
 import { selectShowTajweedRules } from '@/redux/slices/QuranReader/styles';
 import { TestId } from '@/tests/test-ids';
 import { Mushaf } from '@/types/QuranReader';
@@ -51,6 +57,10 @@ const ContextMenu: React.FC = (): JSX.Element | null => {
     handleSidebarToggle,
   } = useContextMenuState();
 
+  const dispatch = useDispatch();
+  const { lang } = useTranslation('common');
+  const isArabic = lang.startsWith('ar');
+  const memorization = useSelector(selectMemorization);
   const isMobileView = useIsMobile();
   const showTajweedRules = useSelector(selectShowTajweedRules);
 
@@ -130,6 +140,41 @@ const ContextMenu: React.FC = (): JSX.Element | null => {
           })}
         >
           <div className={styles.readingPreferenceContainer}>
+            <button
+              type="button"
+              onClick={() => dispatch(setMemorizationOptionsOpen(true))}
+              aria-label={isArabic ? 'خيارات الحفظ والتسميع' : 'Memorization & Live Recitation'}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                height: 34,
+                padding: '0 12px',
+                borderRadius: 9999,
+                border:
+                  memorization.isHiddenModeEnabled || memorization.tasmee.isEnabled
+                    ? '1px solid #10b981'
+                    : '1px solid var(--color-borders-hairline)',
+                background:
+                  memorization.isHiddenModeEnabled || memorization.tasmee.isEnabled
+                    ? 'rgba(16, 185, 129, 0.14)'
+                    : 'var(--color-background-elevated)',
+                color:
+                  memorization.isHiddenModeEnabled || memorization.tasmee.isEnabled
+                    ? '#059669'
+                    : 'var(--color-text-default)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                marginInlineEnd: 8,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span aria-hidden="true">🎙</span>
+              {!isMobileScrolledView && (
+                <span>{isArabic ? 'الحفظ والتسميع' : 'Memorize & Recite'}</span>
+              )}
+            </button>
             <ReadingModeToggle
               isIconsOnly={isMobileScrolledView}
               context={SwitcherContext.ContextMenu}

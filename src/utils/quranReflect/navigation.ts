@@ -2,7 +2,7 @@ import { logErrorToSentry } from '@/lib/sentry';
 import Room, { RoomType } from '@/types/QuranReflect/Room';
 import stringify from '@/utils/qs-stringify';
 
-export const API_HOST = process.env.NEXT_PUBLIC_QURAN_REFLECT_URL;
+export const API_HOST = process.env.NEXT_PUBLIC_QURAN_REFLECT_URL || 'https://quranreflect.com';
 
 const stripTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 

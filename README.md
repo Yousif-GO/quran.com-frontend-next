@@ -1,113 +1,78 @@
-<!--
-*** Thanks for checking out this Quran.com repo. If you have a suggestion that would
-*** make this better, please fork the repo and create a pull request or simply open
-***  an issue with the tag "enhancement".
-*** Thanks again! Now go create something AMAZING! :D
--->
-
-<!-- PROJECT LOGO -->
 <br />
 <p align="center">
-  <a href="https://quran.com">
-    <img src="public/logo.png" alt="Logo" width="80" height="80">
+  <a href="https://quranai.live">
+    <img src="public/logo.png" alt="QuranAI.live Logo" width="80" height="80">
   </a>
 
-  <h1 align="center">The Noble Quran</h1>
+  <h1 align="center">QuranAI.live — Interactive On-Device Quran Memorization &amp; Live Recitation</h1>
 
   <p align="center">
-    The official source code repository for Quran.com
+    A free, non-profit, 100% private web application bringing <strong>Sheikh–Student Listen &amp; Repeat</strong>,
+    <strong>Kids Mode (Progress Islands)</strong>, <strong>Live Recitation (Tasmee&apos;)</strong>, and
+    <strong>Spaced-Repetition Flashcards</strong> directly to your browser — built with deep gratitude upon the open-source
+    <a href="https://quran.com">Quran.com</a> (<a href="https://github.com/quran/quran.com-frontend-next">quran/quran.com-frontend-next</a>) frontend.
     <br />
-    <a href="https://discord.gg/SpEeJ5bWEQ"><strong>Join Quran.com community »</strong></a>
     <br />
-    <br />
-    <a href="https://quran.com">Visit Quran.com</a>
+    <a href="https://quranai.live">Visit QuranAI.live</a>
     ·
-    <a href="https://github.com/quran/quran.com-frontend-next/issues">Report Bug</a>
+    <a href="https://github.com/Yousif-GO/quran.com-frontend-next/issues">Report Bug / Contact</a>
     ·
-    <a href="https://github.com/quran/quran.com-frontend-next/issues">Request Feature</a>
-    •
-    <a href="https://quran.github.io/quran.com-frontend-next/storybook/master">Storybook</a>
+    <a href="https://github.com/Yousif-GO/quran-teacher">Android Companion (Quran Teacher)</a>
+    ·
+    <a href="https://huggingface.co/yousifgamalo/quran-asr-onnx">Open Quran ASR ONNX Models</a>
   </p>
 </p>
 
-<!-- PROJECT SHIELDS -->
+## Key Features
 
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Issues][issues-shield]][issues-url]
-[![Stargazers][stars-shield]][stars-url]
-[![MIT License][license-shield]][license-url]
+- **Normal Mode Memorization & Live Recitation (*Tasmee'*):**
+  - Uncluttered Quran reading with in-place Mushaf word hiding (`opacity: 0`, Tajweed V4 COLR-safe) preserving `﴿١﴾` Ayah end medallions across all **5 Reveal Modes**: *Word by Word*, *Single Word*, *Word Window*, *Full Ayah*, and *Single Word Tajweed*, plus Memorization Range Repetition.
+  - **Live Recitation (*Tasmee'*)** armed in `READY` state with a calm matte dark microphone housing whose glyph glows emerald on live voice activity, streaming 100% locally in-browser via ONNX Runtime Web WASM (`fastconformer_quran_streaming_int8.onnx`).
+- **Kids Mode (`/kids`) — Crescent Island & Progress Islands:**
+  - Interactive 30-Juz archipelago (*Juz 'Amma*, *Juz 29*, and *All 30 Juz Seas*) with 3D stepping-stone islands, Diamond/Gold/Silver medallions, Milestone Gates, animated Explorer Boat, Welcome-Back Sea Ribbon, and Island Launch Sheet.
+  - **Rewards Vault** with learner ranks (*Little Sprout → Master Hafiz*), stars, streaks, and medallion filters.
+  - **My Space** with editable local-only learner profile, teacher reciter selection (**Sheikh Al-Husary Muallim** & **Sheikh Al-Minshawi Teacher & Kids**), pass threshold (`70/80/90%`), Ayah/Surah repeats (`1×–10×`), Repeat-From-First-Mistake, Offline AI Models cache manager, and **Per-Surah Tricky-Word Analytics** with `0.75×` Slow-Mo Sheikh word replay.
+- **Interactive Listen & Repeat Memorization Classroom (`/kids/lesson`):**
+  - Mimics a real *halaqah* memorization session: Sheikh natural *waqf* phrase playback (`everyayah.com`) → optional Minshawi children chorus → child recitation with `220 ms` speaker-drain guard + live streaming reveal + VAD waveform → full-utterance ONNX grading (`fastconformer_quran_int8.onnx`) with word-level feedback pills (`✓`, `حركة`, `خطأ`, `نسيان`), tap-any-word `0.75×` Slow-Mo replay, and Repeat-From-First-Mistake retry.
+  - Also supports **Recite & Reveal** (*Tasmee'*) mode for stress-free blank-to-revealed recitation.
+- **Spaced-Repetition Memory Flashcards (`/flashcards`):**
+  - Supports both **Quran Ayah Ranges** and **Custom Text** (Hadith/Matn/Du'a), 12-step SRS intervals (`20 min → 360 days`), incremental reveal, and 1-click jump into Hidden Mushaf mode.
 
-This project is the frontend for Quran.com. It is built on top of [Next.js](https://nextjs.org/docs/getting-started), a popular framework that takes the trouble and setup of setting up an isomorphic react app. We deploy it on now.sh automatically with automatic generation of builds for PRs.
+## 100% On-Device Privacy & Open AI Models
 
-### How to Contribute
+- **Zero Cloud Audio Upload:** Microphone audio is processed **100% locally inside your browser** via a dedicated Web Worker running `onnxruntime-web` WASM. Raw audio frames stay in volatile browser memory during the active turn and are immediately discarded — no voice recording, voiceprint, or transcript is ever sent to any server.
+- **Child-Safe Local Storage:** Learner profile, stars, streaks, medallions, tricky-word analytics, and flashcards are stored exclusively in browser `localStorage` and the browser Cache API.
+- **Open & Free Models (`CC-BY-NC-4.0`):** Hosted publicly on Hugging Face at [yousifgamalo/quran-asr-onnx](https://huggingface.co/yousifgamalo/quran-asr-onnx) — FastConformer CTC/RNNT models fine-tuned on **99,782 dual-decoder consensus-curated 16 kHz Quran clips** (`4.72%` offline CTC WER / `2.99%` RNNT WER, `32.6×` real-time strictly-causal streaming).
 
-We trust that you will not copy this idea/project, this is at the end for the sake of Allah and we all have good intentions while working with this project. But we must stress that copying the code/project is unacceptable.
+## Running Locally
 
-### Running the App Locally
+- Node.js `18.x` and Yarn `1.x`
+- Install dependencies (automatically copies ONNX Runtime Web WASM binaries to `public/onnx/`):
+  ```bash
+  yarn install
+  ```
+- Start the development server:
+  ```bash
+  yarn dev
+  ```
+- Open `http://localhost:3000` (works out of the box with public `api.qurancdn.com` fallback — no private API keys required!).
+- Run QuranAI engine unit tests:
+  ```bash
+  yarn vitest run src/quranai/quranai.test.ts
+  ```
 
-- Ensure you have the latest `nodejs` and `npm` installed. Prefer 10+
-- Ensure you have `yarn` installed. Simply `npm i -g yarn`
-- Clone this repo
-- Run `yarn` on the repo to install `node_modules`
-- Run `yarn dev` to start the app. If you wish to run on a different port, run `yarn dev -p 8000`
-- Open `localhost:3000` in your browser
+## Deploying to `quranai.live`
 
-The app runs on Next.js and will automatically hot reload when you make changes.
+1. Connect [Yousif-GO/quran.com-frontend-next](https://github.com/Yousif-GO/quran.com-frontend-next) to Vercel (or self-host via `yarn build && yarn start` with Node 18 and `NODE_OPTIONS=--max-old-space-size=4096`).
+2. Attach custom domain **`quranai.live`** (and optional `www.quranai.live`).
+3. Optional environment variables:
+   - `NEXT_PUBLIC_SITE_URL=https://quranai.live`
+   - `NEXT_PUBLIC_VERCEL_ENV=production`
+   - `NEXT_PUBLIC_VERCEL_URL=quranai.live`
+   - `NEXT_PUBLIC_API_GATEWAY_URL` (optional; defaults cleanly to public `https://api.qurancdn.com` when omitted).
 
-### Environment Variables
+## Credits & Attribution
 
-Rename the `env.example` file to `env.local`.
-
-### DLS (Design Language System)
-
-One mistake we made previously is treated each component as unique. This made our work not scalable. Secondly, when looking at large companies, they often develop a design style language that can be used across the app without the need to create unique components and ensure better consistency across the product. We are trying to take a similar approach. If something can be used elsewhere, please put it inside the `dls/` directory and create stories for it.
-
-### Storybook.js
-
-Our components are built within Storybook.js. See files with name `.stories.tsx`. This helps engineers view their work outside of the product, making it super easy to test different configurations of the component.
-
-[We also display all our components here](https://quran.github.io/quran.com-frontend-next/storybook/master).
-
-### Recommended Extensions
-
-Check `.vscode/extensions.json` for recommended VSCode Extensions
-
-### TypeScript
-
-We chose TypeScript as the language of choice of it's ease of type-safety. Please create types where you see fit.
-
-### Helping Out and Issues
-
-If you are interested to help out, please look at issues on the GitHub repo. This is a good place to start.
-
-### Filing Bugs
-
-Thank you for taking time to file a bug! We'd appreciate your help on fixing it 🙏. Please [open an issue](https://github.com/quran/quran.com-frontend-next/issues).
-
-### Community
-
-<a href="https://discord.gg/SpEeJ5bWEQ"><strong>Join Quran.com Discord community »</strong></a>
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-
-[contributors-shield]: https://img.shields.io/github/contributors/quran/quran.com-frontend-next?style=for-the-badge
-[contributors-url]: https://github.com/quran/quran.com-frontend-next/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/quran/quran.com-frontend-next?style=for-the-badge
-[forks-url]: https://github.com/quran/quran.com-frontend-next/network/members
-[stars-shield]: https://img.shields.io/github/stars/quran/quran.com-frontend-next?style=for-the-badge
-[stars-url]: https://github.com/quran/quran.com-frontend-next/stargazers
-[issues-shield]: https://img.shields.io/github/issues/quran/quran.com-frontend-next?style=for-the-badge
-[issues-url]: https://github.com/quran/quran.com-frontend-next/issues
-[license-shield]: https://img.shields.io/github/license/quran/quran.com-frontend-next?style=for-the-badge
-[license-url]: https://github.com/quran/quran.com-frontend-next/blob/master/LICENSE.txt
-[product-screenshot]: images/screenshot.png
-
-### Credits
-
-- Localization was made possible by the help of [Lokalise](https://lokalise.com/) which is a computer-aided translation system that focuses on productivity and quality assurance and provides a seamless localization workflow.
-
-<p align="center">
-  <img src="https://user-images.githubusercontent.com/15169499/139687128-15ed6189-6be2-44bf-9173-75cce317d546.png" width="400">
-</p>
+- **Quran.com & Quran Foundation:** Built with deep gratitude upon [quran/quran.com-frontend-next](https://github.com/quran/quran.com-frontend-next) and the [Quran.com](https://quran.com) / [Quran Foundation](https://quran.foundation) open-source ecosystem.
+- **Android Companion App:** [Yousif-GO/quran-teacher](https://github.com/Yousif-GO/quran-teacher) (`io.github.quran.teacher`).
+- **Open Quran ASR Models:** [yousifgamalo/quran-asr-onnx](https://huggingface.co/yousifgamalo/quran-asr-onnx) (`CC-BY-NC-4.0`, strictly non-profit, educational, and research use).

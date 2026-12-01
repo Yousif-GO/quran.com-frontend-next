@@ -1,0 +1,114 @@
+.dockWrapper {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  padding-inline: 12px;
+  pointer-events: none;
+  z-index: var(--z-index-overlay);
+}
+
+.dockPill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(12px);
+  max-inline-size: 100%;
+}
+
+.navBtn {
+  block-size: 36px;
+  min-inline-size: 36px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 140ms ease, transform 120ms ease;
+  white-space: nowrap;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+}
+
+.statusBadge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-inline-size: 86px;
+  padding-inline: 4px;
+}
+
+.ayahRef {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.statusHint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  max-inline-size: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusHintActive {
+  color: #34d399;
+}
+
+.statusHintError {
+  color: #fca5a5;
+}
+
+.closeCircle {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    background: rgba(239, 68, 68, 0.22);
+    color: #fecaca;
+  }
+}
+
+@media (max-width: 540px) {
+  .dockPill {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .statusBadge {
+    min-inline-size: 68px;
+  }
+}

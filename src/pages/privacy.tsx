@@ -1,5 +1,6 @@
 /* eslint-disable jsx-a11y/anchor-has-content */
 /* eslint-disable jsx-a11y/control-has-associated-label */
+/* eslint-disable i18next/no-literal-string */
 import { NextPage } from 'next';
 import Trans from 'next-translate/Trans';
 import useTranslation from 'next-translate/useTranslation';
@@ -24,8 +25,41 @@ const PrivacyPage: NextPage = (): JSX.Element => {
       />
       <PageContainer>
         <div className={styles.contentPage}>
-          <h1>{t('privacy-header')}</h1>
-          <p>{t('main-privacy-desc')}</p>
+          <h1>QuranAI.live Privacy Policy — 100% On-Device Voice Processing</h1>
+          <p>
+            <strong>Zero Cloud Audio Upload:</strong> When you or your child use{' '}
+            <strong>Listen &amp; Repeat</strong>, <strong>Kids Mode</strong>, or{' '}
+            <strong>Live Recitation (Tasmee&apos;)</strong> on <strong>QuranAI.live</strong>,
+            microphone audio is processed <strong>100% locally inside your browser</strong> using{' '}
+            <a href="https://onnxruntime.ai" target="_blank" rel="noreferrer">
+              ONNX Runtime Web
+            </a>{' '}
+            and our open{' '}
+            <a
+              href="https://huggingface.co/yousifgamalo/quran-asr-onnx"
+              target="_blank"
+              rel="noreferrer"
+            >
+              yousifgamalo/quran-asr-onnx
+            </a>{' '}
+            models. Audio frames exist strictly in volatile browser memory during the active turn
+            and are immediately discarded —{' '}
+            <strong>no recording, voiceprint, or transcript is ever sent to any server</strong>.
+          </p>
+          <p>
+            <strong>Child-Safe Local Storage:</strong> Learner name, stars, streaks, Surah
+            medallions, tricky-word analytics, and flashcards are saved exclusively in your
+            browser&apos;s local storage (<code>localStorage</code>) and Cache API. For questions,
+            bug reports, or privacy requests, please open an issue at{' '}
+            <a
+              href="https://github.com/Yousif-GO/quran.com-frontend-next/issues"
+              target="_blank"
+              rel="noreferrer"
+            >
+              github.com/Yousif-GO/quran.com-frontend-next/issues
+            </a>
+            .
+          </p>
           <h2>{t('info-collection.title')}</h2>
           <p>
             <Trans
@@ -37,7 +71,7 @@ const PrivacyPage: NextPage = (): JSX.Element => {
             />
           </p>
           <h2>{t('personal-info-use.title')}</h2>
-          <p>
+          <div>
             <Trans
               components={{
                 br: <br />,
@@ -46,7 +80,7 @@ const PrivacyPage: NextPage = (): JSX.Element => {
               }}
               i18nKey="privacy:personal-info-use.desc"
             />
-          </p>
+          </div>
           <h2>{t('log-data.title')}</h2>
           <p>{t('log-data.desc')}</p>
           <h2>{t('communication.title')}</h2>
@@ -70,7 +104,7 @@ const PrivacyPage: NextPage = (): JSX.Element => {
           <h2>{t('data-deletion.title')}</h2>
           <p>{t('data-deletion.desc')}</p>
           <h2>{t('cookies.title')}</h2>
-          <p>
+          <div>
             <Trans
               components={{
                 br: <br />,
@@ -80,20 +114,19 @@ const PrivacyPage: NextPage = (): JSX.Element => {
               }}
               i18nKey="privacy:cookies.desc"
             />
-          </p>
+          </div>
           <h2>{t('contact-us.title')}</h2>
           <p>
-            <Trans
-              components={{
-                br: <br />,
-                li: <li />,
-                underline: <span className={styles.underline} />,
-                0: (
-                  <a key={0} href="mailto:info@quran.foundation" target="_blank" rel="noreferrer" />
-                ),
-              }}
-              i18nKey="privacy:contact-us.desc"
-            />
+            For questions or feedback regarding <strong>QuranAI.live</strong>, please open an issue
+            or discussion at{' '}
+            <a
+              href="https://github.com/Yousif-GO/quran.com-frontend-next/issues"
+              target="_blank"
+              rel="noreferrer"
+            >
+              github.com/Yousif-GO/quran.com-frontend-next/issues
+            </a>
+            .
           </p>
         </div>
       </PageContainer>

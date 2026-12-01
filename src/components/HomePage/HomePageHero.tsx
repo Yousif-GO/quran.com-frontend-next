@@ -1,3 +1,4 @@
+/* eslint-disable i18next/no-literal-string, react-func/max-lines-per-function */
 import { useState } from 'react';
 
 import Head from 'next/head';
@@ -8,9 +9,9 @@ import PopularButton from './HeroButtons/PopularButton';
 import styles from './HomePageHero.module.scss';
 
 import PopularDropdown from '@/components/HomePage/PopularDropdown';
+import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
 import SearchInput from '@/components/Search/SearchInput';
 import Background from '@/icons/background.svg';
-import Logo from '@/icons/logo_main.svg';
 
 const HomePageHero = () => {
   const { t } = useTranslation('common');
@@ -34,8 +35,41 @@ const HomePageHero = () => {
       </div>
       <div>
         <div className={styles.innerContainer}>
-          <div className={styles.logoContainer}>
-            <Logo />
+          <div
+            className={styles.logoContainer}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 12,
+                fontSize: 'clamp(34px, 5vw, 48px)',
+                fontWeight: 900,
+                letterSpacing: '-0.03em',
+                color: 'var(--color-text-default)',
+              }}
+            >
+              <CrescentIslandIcon size={44} />
+              <span>
+                QuranAI<span style={{ color: '#059669' }}>.live</span>
+              </span>
+            </div>
+            <div
+              style={{
+                fontSize: 13.5,
+                fontWeight: 600,
+                color: 'var(--color-text-faded)',
+                letterSpacing: '0.015em',
+              }}
+            >
+              On-Device AI Quran Memorization · Built with gratitude upon Quran.com
+            </div>
           </div>
           <SearchInput
             placeholder={t('command-bar.placeholder')}

@@ -40,14 +40,27 @@ const BottomSection = () => {
         </div>
         <div className={styles.copyright}>
           © {localizedCurrentYear}{' '}
-          <Link href="https://quran.com" variant={LinkVariant.Highlight} shouldPrefetch={false}>
-            {
-              // we don't want to localize Quran.com text
-              // eslint-disable-next-line i18next/no-literal-string
-              'Quran.com'
-            }
+          <Link href="https://quranai.live" variant={LinkVariant.Highlight} shouldPrefetch={false}>
+            QuranAI.live
           </Link>
-          . {t('footer.rights')}
+          {' · '}Built with gratitude upon{' '}
+          <Link
+            href="https://quran.com"
+            variant={LinkVariant.Highlight}
+            shouldPrefetch={false}
+            isNewTab
+          >
+            Quran.com
+          </Link>
+          {' · '}
+          <Link
+            href="https://github.com/Yousif-GO/quran.com-frontend-next"
+            variant={LinkVariant.Highlight}
+            shouldPrefetch={false}
+            isNewTab
+          >
+            GitHub
+          </Link>
         </div>
       </div>
       <div className={styles.actionsSections}>

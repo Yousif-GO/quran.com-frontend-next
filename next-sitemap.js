@@ -17,9 +17,9 @@ const isDevelopment = process.env.NEXT_PUBLIC_VERCEL_ENV === 'development';
 const shouldGenerateAdditionalPaths =
   process.env.NEXT_PUBLIC_GENERATE_SITEMAP_ADDITIONAL_PATHS === 'true';
 
-const BASE_PATH =
-  `${isDevelopment ? 'http' : 'https'}://${process.env.NEXT_PUBLIC_VERCEL_URL}` ||
-  'https://quran.com';
+const BASE_PATH = process.env.NEXT_PUBLIC_VERCEL_URL
+  ? `${isDevelopment ? 'http' : 'https'}://${process.env.NEXT_PUBLIC_VERCEL_URL}`
+  : process.env.NEXT_PUBLIC_SITE_URL || 'https://quranai.live';
 
 const { API_GATEWAY_URL } = process.env;
 const API_CONTENT_URL = `${API_GATEWAY_URL}/content`;

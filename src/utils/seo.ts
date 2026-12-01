@@ -7,17 +7,17 @@ import { getDefaultOgImageUrl } from '@/lib/og';
 import { VersesResponse } from 'types/ApiResponses';
 
 export const config = {
-  siteName: 'Quran.com',
-  twitterHandle: '@app_quran',
+  siteName: 'QuranAI.live',
+  twitterHandle: '@quranailive',
   twitterCardType: 'summary_large_image',
-  facebookApp: '342185219529773',
-  facebookPage: '603289706669016',
-  appleAppName: 'Quran - by Quran.com - قرآن',
-  appleAppId: '1118663303',
-  appleAppUrl: 'https://apps.apple.com/us/app/quran-by-quran-com-qran/id1118663303',
-  androidAppName: 'Quran for Android',
-  androidPackage: 'com.quran.labs.androidquran',
-  androidAppUrl: 'https://play.google.com/store/apps/details?id=com.quran.labs.androidquran',
+  facebookApp: '',
+  facebookPage: '',
+  appleAppName: 'QuranAI.live',
+  appleAppId: '',
+  appleAppUrl: 'https://quranai.live',
+  androidAppName: 'Quran Teacher',
+  androidPackage: 'io.github.quran.teacher',
+  androidAppUrl: 'https://github.com/Yousif-GO/quran-teacher',
 };
 
 type SeoConfigType = {
@@ -45,7 +45,7 @@ export function createSEOConfig({
   return {
     title: seoTitle,
     description,
-    titleTemplate: '%s - Quran.com',
+    titleTemplate: '%s - QuranAI.live',
     defaultTitle: config.siteName,
     dangerouslySetAllPagesToNoFollow: !isProduction, // @see https://github.com/garmeeh/next-seo#dangerouslySetAllPagesToNoFollow
     dangerouslySetAllPagesToNoIndex: !isProduction, // @see https://github.com/garmeeh/next-seo#dangerouslySetAllPagesToNoIndex

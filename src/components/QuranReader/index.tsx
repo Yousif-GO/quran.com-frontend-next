@@ -23,6 +23,8 @@ import HomepageFundraisingBanner, {
   FundraisingBannerContext,
   FundraisingBannerLayout,
 } from '@/components/Fundraising/HomepageFundraisingBanner';
+import LiveTasmeeDock from '@/components/QuranAI/LiveTasmeeDock';
+import MemorizationOptionsModal from '@/components/QuranAI/MemorizationOptionsModal';
 import useGetMushaf from '@/hooks/useGetMushaf';
 import useIsMobile from '@/hooks/useIsMobile';
 import { selectIsQuranReaderFloatingBannerVisible } from '@/redux/slices/fundraisingBanner';
@@ -75,6 +77,11 @@ const QuranReader = ({
   const showTajweedPadding = isTajweedMushaf && !isReadingTranslationMode && showTajweedRules;
 
   const isSingleVerse = quranReaderDataType === QuranReaderDataType.Verse;
+  const firstVerse = initialData?.verses?.[0];
+  const currentSurah = Number(
+    firstVerse?.chapterId ?? (typeof id === 'number' ? id : Number(id) || 1),
+  );
+  const currentAyah = Number(firstVerse?.verseNumber ?? 1);
 
   useSyncChapterPage(initialData);
 
@@ -134,6 +141,8 @@ const QuranReader = ({
         </div>
       )}
       <Notes />
+      <LiveTasmeeDock currentSurah={currentSurah} currentAyah={currentAyah} />
+      <MemorizationOptionsModal currentSurah={currentSurah} currentAyah={currentAyah} />
     </>
   );
 };

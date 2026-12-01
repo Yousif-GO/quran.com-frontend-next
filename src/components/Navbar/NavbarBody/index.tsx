@@ -12,6 +12,7 @@ import ProfileAvatarButton from './ProfileAvatarButton';
 
 import Banner, { BannerVariant } from '@/components/Banner/Banner';
 import NavbarLogoWrapper from '@/components/Navbar/Logo/NavbarLogoWrapper';
+import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
 import Button, { ButtonShape, ButtonVariant } from '@/dls/Button/Button';
 import Spinner from '@/dls/Spinner/Spinner';
 import useIsLoggedIn from '@/hooks/auth/useIsLoggedIn';
@@ -161,6 +162,17 @@ const NavbarBody: React.FC<Props> = ({ isBannerVisible }) => {
         </div>
         <div className={styles.centerVertically}>
           <div className={styles.rightCTA}>
+            <Button
+              tooltip="Kids Mode"
+              variant={ButtonVariant.Ghost}
+              href="/kids"
+              shape={ButtonShape.Circle}
+              shouldFlipOnRTL={false}
+              ariaLabel="Kids Mode — Progress Islands"
+              data-testid="open-kids-mode-button"
+            >
+              <CrescentIslandIcon size={22} />
+            </Button>
             {!isLoggedIn && <ProfileAvatarButton />}
             <Button
               tooltip={t('languages')}

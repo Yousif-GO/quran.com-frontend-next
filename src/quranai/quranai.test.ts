@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  buildSlaneyMelFilterbank,
+  CausalWelfordOnlineNormalizer,
+  parseStreamingAsrConfig,
+  preprocessBatchUtterance,
+  SAMPLE_RATE,
+  StreamingMelFeatureExtractor,
+} from '@/quranai/asr/melPreprocessor';
+import {
+  computeStarsFromGrade,
+  findTashkeelMismatch,
+  gradeDecodedWords,
+  greedyCtcDecode,
+  matchesPhoneticRasm,
+  parseVocabBundle,
+  phoneticRasm,
+} from '@/quranai/asr/quranRecitationGrader';
+import {
+  AyahRevealSpec,
+  computeNextRevealedCount,
+  evaluateCrossAyahContinuation,
+} from '@/quranai/asr/tasmeeMatcher';
+import {
+  buildFullQuranJuzNodes,
+  buildSurahJourneyPlan,
+  QURAN_JUZ_SPECS,
+} from '@/quranai/stores/surahJourney';
+import { buildMistakeTailTurn, sanitizeTurns } from '@/quranai/teacher/teacherRepository';
+import {
+  KidsRewardsState,
+  RevealMode,
+  SurahBadgeTier,
+  SurahJourneyScope,
+  TasmeeStage,
+  TurnSpec,
+  WordGradeStatus,
+} from '@/quranai/types';
+import memorizationReducer, {
+  isVerseInsideRange,
+  openTasmeeReady,
+  revealWordOnTap,
+  setHiddenModeEnabled,
+  setRevealMode,
+  setWordWindowSize,
+} from '@/redux/slices/QuranReader/memorization';
+
+describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
+  it('builds valid 80x257 Slaney Mel filterbank and normalizes speech with Bessel CMVN', () => {
+    const basis = buildSlaneyMelFilterbank();
+    expect(basis).toHaveLength(80);
+    expect(basis[0]).toHaveLength(257);
+
+    // Silence must be rejected as no_speech
+    const silence = new Float32Array(SAMPLE_RATE);
+    expect(preprocessBatchUtterance(silence).kind).toBe('no_speech');
+
+    // Synthetic voiced sine burst must extract normalized 80-mel frames
+    const tone = new Float32Array(SAMPLE_RATE);
+    for (let i = 0; i < tone.length; i += 1) {
+      tone[i] = 0.25 * Math.sin((2 * Math.PI * 320 * i) / SAMPLE_RATE);
+    }
+    const res = preprocessBatchUtterance(tone);
+    expect(res.kind).toBe('mel');
+    if (res.kind === 'mel') {
+      expect(res.numFrames).toBeGreaterThan(80);
+      expect(res.features.length).toBe(80 * res.numFrames);
+      // Verify mean ~ 0 on mel bin 10
+      let sum = 0;
+      for (let t = 0; t < res.numFrames; t += 1) {
+        sum += res.features[10 * res.numFrames + t];
+      }
+      expect(Math.abs(sum / res.numFrames)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('extracts causal streaming mel windows with 9-frame pre-encode cache', () => {
+    const cfg = parseStreamingAsrConfig({
+      blank_id: 1024,
+      chunk_ms: 560,
+      cache_shapes: { pre_encode_mel_cache_frames: 9, drop_extra_pre_encoded: 2 },
+    });
+    const norm = new CausalWelfordOnlineNormalizer(80, cfg.welfordPriorCount);
+    const extractor = new StreamingMelFeatureExtractor();
+    const chunk = new Float32Array(Math.round((SAMPLE_RATE * 560) / 1000));
+    for (let i = 0; i < chunk.length; i += 1) {
+      chunk[i] = 0.15 * Math.sin((2 * Math.PI * 240 * i) / SAMPLE_RATE);
+    }
+    const out = extractor.extractCausalWindowWithPreEncodeCache(
+      chunk,
+      norm,
+      cfg.preEncodeMelCacheFrames,
+    );
+    expect(out.newFrames).toBeGreaterThan(40);
+    expect(out.totalFrames).toBe(out.newFrames + 9);
+    expect(out.features.length).toBe(80 * out.totalFrames);
+  });
+
+  it('decodes greedy CTC sequences and enforces strict Makharij & Tashkeel grading', () => {
+    const vocabBundle = parseVocabBundle({ '▁بِسْمِ': 1, '▁اللَّهِ': 2, '<blk>': 1024 });
+    expect(vocabBundle.blankId).toBe(1024);
+
+    const f0 = new Float32Array(1025).fill(-10);
+    f0[1] = -0.1;
+    const f1 = new Float32Array(1025).fill(-10);
+    f1[1] = -0.1; // duplicate -> collapse
+    const f2 = new Float32Array(1025).fill(-10);
+    f2[1024] = -0.1; // blank -> drop
+    const f3 = new Float32Array(1025).fill(-10);
+    f3[2] = -0.1;
+    expect(greedyCtcDecode([f0, f1, f2, f3], vocabBundle.ctcTokens, 1024)).toEqual([
+      'بِسْمِ',
+      'اللَّهِ',
+    ]);
+
+    // Makharij errors on short words MUST NOT pass Rasm matching
+    expect(matchesPhoneticRasm('سراط', 'صِرَاطَ')).toBe(false);
+    expect(matchesPhoneticRasm('الدالين', 'الضَّالِّينَ')).toBe(false);
+    expect(matchesPhoneticRasm('صِرَاطَ', 'صِرَاطَ')).toBe(true);
+    expect(phoneticRasm('الْحَمْدُ')).toBe('لحمد');
+
+    // Harakah/Tashkeel conflict detected cleanly
+    expect(findTashkeelMismatch('الْحَمْدَ', 'الْحَمْدُ')).toBe(true);
+    expect(findTashkeelMismatch('الْحَمْدُ', 'الْحَمْدُ')).toBe(false);
+
+    const turn: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 2,
+      qariStartSec: 0,
+      qariEndSec: 3,
+      kidsStartSec: 3,
+      kidsEndSec: 6,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['الْحَمْدُ', 'لِلَّهِ', 'رَبِّ'],
+      normalizedWords: ['الْحَمْدُ', 'لِلَّهِ', 'رَبِّ'],
+      qariOnnxWords: ['الْحَمْدُ', 'لِلَّهِ', 'رَبِّ'],
+      tokenIds: [],
+    };
+
+    const perfect = gradeDecodedWords(
+      1,
+      2,
+      turn,
+      ['الْحَمْدُ', 'لِلَّهِ', 'رَبِّ'],
+      Float32Array.from([0.96, 0.95, 0.94]),
+    );
+    expect(perfect.passed).toBe(true);
+    expect(perfect.scorePercent).toBeGreaterThanOrEqual(95);
+    expect(computeStarsFromGrade(perfect)).toBe(3);
+
+    const tashkeelSlip = gradeDecodedWords(
+      1,
+      2,
+      turn,
+      ['الْحَمْدَ', 'لِلَّهِ', 'رَبِّ'],
+      Float32Array.from([0.9, 0.9, 0.9]),
+    );
+    expect(tashkeelSlip.wordGrades[0].status).toBe(WordGradeStatus.TASHKEEL_ERROR);
+  });
+
+  it('unlocks Live Tasmee words monotonically with Basmalah skip, Wasl merge, catch-up & cross-ayah continuation', () => {
+    const spec: AyahRevealSpec = {
+      surah: 2,
+      ayah: 1,
+      uthmaniWords: ['إِنَّ', 'ٱلَّذِينَ', 'كَفَرُوا۟', 'سَوَآءٌ', 'عَلَيْهِمْ'],
+      normalizedWords: ['إِنَّ', 'الَّذِينَ', 'كَفَرُوا', 'سَوَاءٌ', 'عَلَيْهِمْ'],
+      qariOnnxWords: ['إِنَّ', 'الَّذِينَ', 'كَفَرُوا', 'سَوَاءٌ', 'عَلَيْهِمْ'],
+    };
+
+    // Leading Basmalah skipped on Ayah 1 + merged Wasl token unlocks 2 words at once
+    const afterWasl = computeNextRevealedCount(spec, 0, [
+      'بسم',
+      'الله',
+      'الرحمن',
+      'الرحيم',
+      'إنالذين',
+    ]);
+    expect(afterWasl).toBe(2);
+
+    // Skip-ahead recovery catches up if word 2 was missed and word 3 was heard
+    const afterSkip = computeNextRevealedCount(spec, 2, ['إنالذين', 'سواء']);
+    expect(afterSkip).toBe(4);
+
+    // Cross-ayah continuation detects start of next Ayah when 1 word remains
+    const nextSpec: AyahRevealSpec = {
+      surah: 2,
+      ayah: 2,
+      uthmaniWords: ['خَتَمَ', 'ٱللَّهُ', 'عَلَىٰ', 'قُلُوبِهِمْ'],
+      normalizedWords: ['خَتَمَ', 'اللَّهُ', 'عَلَى', 'قُلُوبِهِمْ'],
+      qariOnnxWords: ['خَتَمَ', 'اللَّهُ', 'عَلَى', 'قُلُوبِهِمْ'],
+    };
+    const carry = evaluateCrossAyahContinuation(spec, 4, nextSpec, ['سواء', 'ختم', 'الله']);
+    expect(carry).toBe(2);
+  });
+
+  it('builds 30-Juz Archipelago plans and slices Repeat-From-First-Mistake turns cleanly', () => {
+    expect(QURAN_JUZ_SPECS).toHaveLength(30);
+    const emptyRewards: KidsRewardsState = {
+      totalStars: 0,
+      streakDays: 0,
+      lastPracticeDay: '',
+      ayahStars: {},
+      surahStars: {},
+      surahMasteredCount: { 1: 7 },
+      learnerName: '',
+      surahBadges: {
+        1: {
+          surah: 1,
+          surahNameAr: 'الفاتحة',
+          tier: SurahBadgeTier.DIAMOND,
+          bestAccuracyPercent: 98,
+          completionsCount: 1,
+          earnedAtMillis: Date.now(),
+        },
+      },
+      milestoneBadges: [],
+    };
+    const ammaPlan = buildSurahJourneyPlan(SurahJourneyScope.JUZ_AMMA, emptyRewards);
+    expect(ammaPlan.nodes).toHaveLength(38);
+    expect(ammaPlan.nodes[0].surahNumber).toBe(1);
+    expect(ammaPlan.nodes[1].surahNumber).toBe(114);
+    expect(ammaPlan.completedSurahCount).toBe(1);
+    expect(ammaPlan.nextRecommendedSurah).toBe(114);
+
+    const juzNodes = buildFullQuranJuzNodes(emptyRewards);
+    expect(juzNodes).toHaveLength(30);
+    expect(juzNodes[0].juzSpec.juzNumber).toBe(30);
+
+    const rawTurns: TurnSpec[] = [
+      {
+        turnIndex: 0,
+        totalTurns: 1,
+        wordStartIdx: 0,
+        wordEndIdx: 3,
+        qariStartSec: 1.0,
+        qariEndSec: 5.0,
+        kidsStartSec: 5.0,
+        kidsEndSec: 9.0,
+        contiguousPlayback: true,
+        cutReason: 'end',
+        uthmaniWords: ['w0', 'w1', 'w2', 'w3'],
+        normalizedWords: ['w0', 'w1', 'w2', 'w3'],
+        qariOnnxWords: ['w0', 'w1', 'w2', 'w3'],
+        tokenIds: [],
+      },
+    ];
+    const sanitized = sanitizeTurns(rawTurns, 9.0);
+    const tail = buildMistakeTailTurn(sanitized[0], 2);
+    expect(tail.uthmaniWords).toEqual(['w2', 'w3']);
+    expect(tail.wordStartIdx).toBe(2);
+    expect(tail.qariStartSec).toBeGreaterThan(2.5);
+  });
+
+  it('handles all 5 Normal Mode Reveal Modes and arms Tasmee in READY state', () => {
+    let state = memorizationReducer(undefined, setHiddenModeEnabled(true));
+    state = memorizationReducer(state, setRevealMode(RevealMode.WORD_WINDOW));
+    state = memorizationReducer(state, setWordWindowSize(2));
+    state = memorizationReducer(
+      state,
+      revealWordOnTap({ verseKey: '1:2', position: 4, totalWordsInVerse: 6 }),
+    );
+    expect(state.revealedWords['1:2']).toEqual([2, 3, 4]);
+
+    state = memorizationReducer(state, setRevealMode(RevealMode.SINGLE_WORD_TAJWEED));
+    state = memorizationReducer(
+      state,
+      revealWordOnTap({ verseKey: '1:2', position: 3, totalWordsInVerse: 6 }),
+    );
+    expect(state.revealedWords['1:2']).toEqual([3]);
+    expect(state.singleActiveWord).toEqual({ verseKey: '1:2', position: 3 });
+
+    state = memorizationReducer(state, openTasmeeReady({ surah: 112, ayah: 1 }));
+    expect(state.tasmee.isEnabled).toBe(true);
+    expect(state.tasmee.stage).toBe(TasmeeStage.READY);
+    expect(state.isHiddenModeEnabled).toBe(true);
+
+    expect(
+      isVerseInsideRange('2:5', {
+        startVerseKey: '2:1',
+        endVerseKey: '2:7',
+        targetRepetitions: 3,
+        completedRepetitions: 0,
+      }),
+    ).toBe(true);
+    expect(
+      isVerseInsideRange('2:8', {
+        startVerseKey: '2:1',
+        endVerseKey: '2:7',
+        targetRepetitions: 3,
+        completedRepetitions: 0,
+      }),
+    ).toBe(false);
+  });
+});

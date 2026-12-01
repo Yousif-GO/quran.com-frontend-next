@@ -18,9 +18,26 @@ const ERROR_MESSAGES = {
   FORBIDDEN: 'Forbidden',
 };
 
-const ALLOWED_DOMAINS = (process.env.ALLOWED_ORIGINS || '')
-  .split(',')
-  .map((domain) => domain.trim());
+const DEFAULT_ALLOWED_DOMAINS = [
+  'quranai.live',
+  'www.quranai.live',
+  'localhost',
+  '127.0.0.1',
+  'quran.com',
+];
+
+const ALLOWED_DOMAINS = Array.from(
+  new Set([
+    ...DEFAULT_ALLOWED_DOMAINS,
+    ...(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((domain) => domain.trim())
+      .filter(Boolean),
+  ]),
+);
+
+const PUBLIC_CONTENT_API_HOST = 'https://api.qurancdn.com';
+const HAS_PRIVATE_GATEWAY = Boolean(process.env.API_GATEWAY_URL);
 
 // This line increases the default maximum number of event listeners for the EventEmitter to a better number like 20.
 // It is necessary to prevent memory leak warnings when multiple listeners are added,
@@ -88,14 +105,22 @@ const attachSignatureHeaders = (proxyReq, req) => {
 };
 
 const apiProxy = createProxyMiddleware<NextApiRequest, NextApiResponse>({
-  target: process.env.API_GATEWAY_URL,
+  target: HAS_PRIVATE_GATEWAY ? process.env.API_GATEWAY_URL : PUBLIC_CONTENT_API_HOST,
   changeOrigin: true,
-  pathRewrite: { '^/api/proxy': '' }, // eslint-disable-line @typescript-eslint/naming-convention
+  pathRewrite: HAS_PRIVATE_GATEWAY
+    ? { '^/api/proxy': '' } // eslint-disable-line @typescript-eslint/naming-convention
+    : { '^/api/proxy/content': '', '^/api/proxy': '' }, // eslint-disable-line @typescript-eslint/naming-convention
   secure: process.env.NEXT_PUBLIC_VERCEL_ENV === 'production', // Disable SSL verification to avoid UNABLE_TO_VERIFY_LEAF_SIGNATURE error for dev
   logger: console,
 
   on: {
-    proxyReq: handleProxyReq,
+    proxyReq: (proxyReq, req, res) => {
+      if (!HAS_PRIVATE_GATEWAY) {
+        fixRequestBody(proxyReq, req);
+        return;
+      }
+      handleProxyReq(proxyReq, req, res);
+    },
 
     proxyRes: (proxyRes, req, res) => {
       // Set cookies from the proxy response to the original response
@@ -145,6 +170,17 @@ export const config = {
 };
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (!HAS_PRIVATE_GATEWAY) {
+    const urlPath = req.url || '';
+    if (urlPath.startsWith('/api/proxy/auth/') || urlPath.startsWith('/api/proxy/quran-reflect/')) {
+      res.status(200).json({ data: [], success: true });
+      return;
+    }
+    if (urlPath.includes('/count_within_range')) {
+      res.status(200).json({});
+      return;
+    }
+  }
   apiProxy(req, res, (err) => {
     if (err) {
       res.status(500).json({ error: ERROR_MESSAGES.PROXY_HANDLER_ERROR, message: err.message });

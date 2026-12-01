@@ -73,3 +73,31 @@ div.popoverTrigger {
   margin-inline-start: 0;
   margin-inline-end: 0;
 }
+
+.memorizationMaskSlot {
+  position: relative;
+  border-radius: 6px;
+  transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+
+  & > * {
+    opacity: 1;
+    transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+.memorizationHidden {
+  border-block-end: 1.5px dashed rgba(100, 116, 139, 0.36);
+
+  &:hover {
+    background-color: rgba(16, 185, 129, 0.08);
+  }
+
+  & > * {
+    opacity: 0;
+    user-select: none;
+  }
+}
+
+.memorizationSingleActive {
+  background-color: transparent;
+}

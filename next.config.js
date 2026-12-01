@@ -24,6 +24,8 @@ const withPWAConfig = withPWA({
     '!fonts/**/!(sura_names|Figtree)*', // exclude pre-caching all fonts that are not sura_names or Figtree
     '!icons/**', // exclude all icons
     '!images/**/!(background|homepage)*', // don't pre-cache except background.jpg and homepage.png
+    '!onnx/**', // ONNX Runtime Web WASM binaries are cached on demand
+    '!quran-teacher/**', // Teacher datasets are cached on demand
   ],
   runtimeCaching,
 });
@@ -44,6 +46,8 @@ const nextConfig = {
       'vercel.com',
       'now.sh',
       'quran.com',
+      'quranai.live',
+      'www.quranai.live',
       'images.quran.com',
       // Google OAuth user avatars
       'lh3.googleusercontent.com',
@@ -64,7 +68,7 @@ const nextConfig = {
     webpackConfig.module.parser = {
       ...webpackConfig.module.parser,
       javascript: {
-        worker: ['AudioWorklet from audio-worklet'],
+        worker: ['AudioWorklet from audio-worklet', '...'],
       },
     };
 
@@ -130,6 +134,24 @@ const nextConfig = {
               {
                 key: 'cache-control',
                 value: 'public, max-age=604800, immutable', // Max-age is 1 week. immutable indicates that the icon will not change over the expiry time.
+              },
+            ],
+          },
+          {
+            source: '/onnx/:file*',
+            headers: [
+              {
+                key: 'cache-control',
+                value: 'public, max-age=2592000, immutable',
+              },
+            ],
+          },
+          {
+            source: '/quran-teacher/:file*',
+            headers: [
+              {
+                key: 'cache-control',
+                value: 'public, max-age=604800',
               },
             ],
           },

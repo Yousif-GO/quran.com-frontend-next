@@ -30,44 +30,34 @@ interface OurProjectsCollapsibleProps {
 
 const PROJECTS: ProjectItem[] = [
   {
-    title: 'Quran.com',
+    title: 'QuranAI.live on GitHub',
+    href: 'https://github.com/Yousif-GO/quran.com-frontend-next',
+    eventName: 'navigation_drawer_project_quranai_web',
+  },
+  {
+    title: 'Quran Teacher Android (GitHub)',
+    href: 'https://github.com/Yousif-GO/quran-teacher',
+    eventName: 'navigation_drawer_project_quran_teacher_android',
+  },
+  {
+    title: 'Open Quran ASR Models (Hugging Face)',
+    href: 'https://huggingface.co/yousifgamalo/quran-asr-onnx',
+    eventName: 'navigation_drawer_project_hf_asr',
+  },
+  {
+    title: 'Quran.com (Upstream Credit)',
     href: QURAN_URL,
     eventName: 'navigation_drawer_project_quran_com',
   },
   {
-    title: 'Quran For Android',
+    title: 'Quran For Android (Quran.com)',
     href: EXTERNAL_ROUTES.QURAN_ANDROID,
     eventName: 'navigation_drawer_project_quran_android',
   },
   {
-    title: 'Quran iOS',
+    title: 'Quran iOS (Quran.com)',
     href: EXTERNAL_ROUTES.QURAN_IOS,
     eventName: 'navigation_drawer_project_quran_ios',
-  },
-  {
-    title: 'QuranReflect.com',
-    href: EXTERNAL_ROUTES.QURAN_REFLECT,
-    eventName: 'navigation_drawer_project_quran_reflect',
-  },
-  {
-    title: 'Sunnah.com',
-    href: EXTERNAL_ROUTES.SUNNAH,
-    eventName: 'navigation_drawer_project_sunnah',
-  },
-  {
-    title: 'Nuqayah.com',
-    href: EXTERNAL_ROUTES.NUQAYAH,
-    eventName: 'navigation_drawer_project_nuqayah',
-  },
-  {
-    title: 'Legacy.quran.com',
-    href: EXTERNAL_ROUTES.LEGACY_QURAN_COM,
-    eventName: 'navigation_drawer_project_legacy',
-  },
-  {
-    title: 'Corpus.quran.com',
-    href: EXTERNAL_ROUTES.CORPUS_QURAN_COM,
-    eventName: 'navigation_drawer_project_corpus',
   },
 ];
 

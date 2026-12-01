@@ -213,6 +213,46 @@
     {
       "files": ["remotion/*.{ts,tsx}"],
       "extends": ["plugin:@remotion/recommended"]
+    },
+    {
+      "files": [
+        "src/quranai/**/*.{ts,tsx}",
+        "src/components/QuranAI/**/*.{ts,tsx}",
+        "src/pages/kids/**/*.{ts,tsx}",
+        "src/pages/flashcards/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "i18next/no-literal-string": "off",
+        "max-lines": "off",
+        "react-func/max-lines-per-function": "off",
+        "jsdoc/require-returns": "off",
+        "jsdoc/require-param-type": "off",
+        "jsdoc/require-param-name": "off",
+        "jsdoc/require-returns-type": "off",
+        "jsdoc/check-param-names": "off",
+        "no-bitwise": "off",
+        "no-plusplus": "off",
+        "no-continue": "off",
+        "no-restricted-syntax": "off",
+        "no-await-in-loop": "off",
+        "no-nested-ternary": "off",
+        "no-param-reassign": "off",
+        "no-underscore-dangle": "off",
+        "consistent-return": "off",
+        "default-case": "off",
+        "class-methods-use-this": "off",
+        "max-classes-per-file": "off",
+        "unicorn/no-array-reduce": "off",
+        "jsx-a11y/click-events-have-key-events": "off",
+        "jsx-a11y/no-static-element-interactions": "off",
+        "jsx-a11y/no-noninteractive-element-interactions": "off",
+        "jsx-a11y/label-has-associated-control": "off",
+        "react/no-array-index-key": "off",
+        "react/boolean-prop-naming": "off",
+        "react/jsx-handler-names": "off",
+        "react/no-multi-comp": "off",
+        "@typescript-eslint/naming-convention": "off"
+      }
     }
   ],
   "settings": {

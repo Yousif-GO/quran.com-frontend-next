@@ -24,6 +24,11 @@ import useIsMobile from '@/hooks/useIsMobile';
 import ArrowIcon from '@/icons/arrow.svg';
 import { selectShowTooltipWhenPlayingAudio } from '@/redux/slices/AudioPlayer/state';
 import {
+  isVerseInsideRange,
+  revealWordOnTap,
+  selectMemorization,
+} from '@/redux/slices/QuranReader/memorization';
+import {
   selectInlineDisplayWordByWordPreferences,
   selectReadingPreference,
   selectTooltipContentType,
@@ -127,6 +132,24 @@ const QuranWord = ({
   const isArabicReadingMode = readingPreference === ReadingPreference.Reading;
   const isRecitationEnabled = wordClickFunctionality === WordClickFunctionality.PlayAudio;
 
+  // Normal-mode Memorization & Live Tasmee' in-place word hiding (preserves ﴿١﴾ Ayah medallions)
+  const memorization = useSelector(selectMemorization);
+  const isWordSubjectToMask =
+    !isStandaloneMode &&
+    memorization.isHiddenModeEnabled &&
+    word.charTypeName === CharType.Word &&
+    isVerseInsideRange(word.verseKey, memorization.activeRange);
+  const revealedPositionsForVerse = isWordSubjectToMask
+    ? memorization.revealedWords[word.verseKey]
+    : undefined;
+  const isWordMaskedHidden =
+    isWordSubjectToMask && !(revealedPositionsForVerse?.includes(word.position) ?? false);
+  const isSingleActiveRevealedWord =
+    isWordSubjectToMask &&
+    !isWordMaskedHidden &&
+    memorization.singleActiveWord?.verseKey === word.verseKey &&
+    memorization.singleActiveWord?.position === word.position;
+
   // creating wordLocation instead of using `word.location` because
   // the value of `word.location` is `1:3:5-7`, but we want `1:3:5`
   const wordLocation = makeWordLocation(word.verseKey, word.position);
@@ -187,7 +210,8 @@ const QuranWord = ({
     word.charTypeName === CharType.Word &&
     isWordByWordAllowed &&
     !!showTooltipFor.length &&
-    !isStandaloneMode;
+    !isStandaloneMode &&
+    !isWordMaskedHidden;
 
   const translationViewTooltipContent = useMemo(
     () => (isWordByWordAllowed ? getTooltipText(showTooltipFor, word) : null),
@@ -277,7 +301,23 @@ const QuranWord = ({
     }
   }, [isRecitationEnabled, seekToWordIfPlaying, word]);
 
+  const revealMaskedWord = useCallback(() => {
+    dispatch(
+      revealWordOnTap({
+        verseKey: word.verseKey,
+        position: word.position,
+        totalWordsInVerse: Math.max(word.position, 200),
+      }),
+    );
+  }, [dispatch, word.position, word.verseKey]);
+
+  // eslint-disable-next-line react-func/max-lines-per-function
   const handleInteraction = useCallback(() => {
+    if (isWordSubjectToMask && isWordMaskedHidden) {
+      revealMaskedWord();
+      return;
+    }
+
     if (isArabicReadingMode && word.charTypeName === CharType.Word) {
       handleReadingModeWordClick();
       return;
@@ -315,6 +355,9 @@ const QuranWord = ({
     handleWordAction();
   }, [
     word,
+    isWordSubjectToMask,
+    isWordMaskedHidden,
+    revealMaskedWord,
     isArabicReadingMode,
     isRecitationEnabled,
     isMobile,
@@ -404,6 +447,9 @@ const QuranWord = ({
         [styles.wbwContainer]: isWordByWordLayout,
         [styles.additionalWordGap]: isTranslationMode,
         [styles.additionalStopSignGap]: isTranslationMode && hasIndoPakStopSign,
+        [styles.memorizationMaskSlot]: isWordSubjectToMask,
+        [styles.memorizationHidden]: isWordMaskedHidden,
+        [styles.memorizationSingleActive]: isSingleActiveRevealedWord,
       })}
     >
       <Wrapper
