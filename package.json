@@ -4,7 +4,7 @@
   "main": "index.js",
   "license": "MIT",
   "engines": {
-    "node": "18.x"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "next dev",
@@ -37,7 +37,7 @@
     "remove-files:by-name": "node scripts/remove-files.js",
     "lokalise": "node scripts/lokalise.mjs",
     "chapter-data:format": "node scripts/format-chapter-data-json.js",
-    "postinstall": "node scripts/copy-onnx-wasm.mjs && husky",
+    "postinstall": "node scripts/copy-onnx-wasm.mjs && (husky || true)",
     "prepack": "pinst --disable",
     "postpack": "pinst --enable"
   },
