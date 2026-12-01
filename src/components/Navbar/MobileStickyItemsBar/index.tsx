@@ -5,9 +5,8 @@ import { useSelector } from 'react-redux';
 import styles from './MobileStickyItemsBar.module.scss';
 
 import NavbarLogoWrapper from '@/components/Navbar/Logo/NavbarLogoWrapper';
-import ProfileAvatarButton from '@/components/Navbar/NavbarBody/ProfileAvatarButton';
+import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
 import Button, { ButtonShape, ButtonVariant } from '@/dls/Button/Button';
-import useIsLoggedIn from '@/hooks/auth/useIsLoggedIn';
 import useNavbarDrawerActions from '@/hooks/useNavbarDrawerActions';
 import useShowOnScrollUp from '@/hooks/useShowOnScrollUp';
 import IconMenu from '@/icons/menu.svg';
@@ -16,14 +15,9 @@ import { selectIsNavigationDrawerOpen, selectIsSettingsDrawerOpen } from '@/redu
 
 const MobileStickyItemsBar = () => {
   const { t } = useTranslation('common');
-  const { isLoggedIn } = useIsLoggedIn();
   const isNavDrawerOpen = useSelector(selectIsNavigationDrawerOpen);
   const isSettingsDrawerOpen = useSelector(selectIsSettingsDrawerOpen);
   const isDrawerOpen = isNavDrawerOpen || isSettingsDrawerOpen;
-  // Custom thresholds for mobile sticky bar:
-  // - topThreshold: 100px (don't show until scrolled past navbar area)
-  // - scrollDistance: 50px (default sensitivity for scroll-up detection)
-  // - hideThreshold: 200px (hide early for clean handoff to full navbar)
   const { show, nearTop } = useShowOnScrollUp(100, 50, 200);
   const isVisible = show && !nearTop;
   const { openSearchDrawer, openNavigationDrawer } = useNavbarDrawerActions();
@@ -42,7 +36,16 @@ const MobileStickyItemsBar = () => {
       </div>
       <div className={styles.centerVertically}>
         <div className={styles.rightCTA}>
-          {!isLoggedIn && <ProfileAvatarButton isPopoverPortalled={false} />}
+          <Button
+            tooltip="Kids Mode"
+            ariaLabel="Kids Mode"
+            href="/"
+            variant={ButtonVariant.Ghost}
+            shape={ButtonShape.Circle}
+            shouldFlipOnRTL={false}
+          >
+            <CrescentIslandIcon size={20} />
+          </Button>
           <Button
             tooltip={t('search.title')}
             ariaLabel={t('search.title')}
@@ -53,7 +56,6 @@ const MobileStickyItemsBar = () => {
           >
             <IconSearch />
           </Button>
-          {isLoggedIn && <ProfileAvatarButton isPopoverPortalled={false} />}
           <Button
             tooltip={t('menu')}
             ariaLabel={t('aria.nav-drawer-open')}

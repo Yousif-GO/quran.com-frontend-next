@@ -1,6 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-
-import { RootState } from '../RootState';
 
 import SliceName from '@/redux/types/SliceName';
 
@@ -11,9 +10,9 @@ export type FundraisingBannerState = {
 };
 
 const initialState: FundraisingBannerState = {
-  isHomepageBannerVisible: true,
-  isQuranReaderBannerVisible: true,
-  isQuranReaderFloatingBannerVisible: true,
+  isHomepageBannerVisible: false,
+  isQuranReaderBannerVisible: false,
+  isQuranReaderFloatingBannerVisible: false,
 };
 
 export const fundraisingBannerSlice = createSlice({
@@ -25,21 +24,21 @@ export const fundraisingBannerSlice = createSlice({
       action: PayloadAction<boolean>,
     ) => ({
       ...state,
-      isHomepageBannerVisible: action.payload,
+      isHomepageBannerVisible: false,
     }),
     setIsQuranReaderBannerVisible: (
       state: FundraisingBannerState,
       action: PayloadAction<boolean>,
     ) => ({
       ...state,
-      isQuranReaderBannerVisible: action.payload,
+      isQuranReaderBannerVisible: false,
     }),
     setIsQuranReaderFloatingBannerVisible: (
       state: FundraisingBannerState,
       action: PayloadAction<boolean>,
     ) => ({
       ...state,
-      isQuranReaderFloatingBannerVisible: action.payload,
+      isQuranReaderFloatingBannerVisible: false,
     }),
   },
 });
@@ -50,15 +49,10 @@ export const {
   setIsQuranReaderFloatingBannerVisible,
 } = fundraisingBannerSlice.actions;
 
-export const selectIsHomepageBannerVisible = (state: RootState) =>
-  state.fundraisingBanner.isHomepageBannerVisible ?? true;
+export const selectIsHomepageBannerVisible = () => false;
 
-export const selectIsQuranReaderBannerVisible = (state: RootState) =>
-  state.fundraisingBanner.isQuranReaderBannerVisible ?? true;
+export const selectIsQuranReaderBannerVisible = () => false;
 
-export const selectIsQuranReaderFloatingBannerVisible = (state: RootState) =>
-  state.fundraisingBanner.isQuranReaderFloatingBannerVisible ??
-  state.fundraisingBanner.isQuranReaderBannerVisible ??
-  true;
+export const selectIsQuranReaderFloatingBannerVisible = () => false;
 
 export default fundraisingBannerSlice.reducer;

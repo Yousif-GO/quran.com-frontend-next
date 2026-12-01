@@ -2,7 +2,8 @@ import { AssetDownloadProgress, TEACHER_QARIS, TeacherQariId } from '@/quranai/t
 
 export const HF_ASR_BASE_URL = 'https://huggingface.co/yousifgamalo/quran-asr-onnx/resolve/main';
 
-export const ASR_CACHE_NAME = 'quranai-asr-v1';
+export const ASR_CACHE_NAME = 'quranai-asr-v2';
+const LEGACY_ASR_CACHE_NAMES = ['quranai-asr-v1'];
 
 export interface AsrAssetSpec {
   id: string;
@@ -11,47 +12,29 @@ export interface AsrAssetSpec {
   approxBytes: number;
 }
 
-export const STREAMING_ASSETS: AsrAssetSpec[] = [
+/**
+ * Unified ONNX Runtime Web WASM-compatible model bundle.
+ * Note: Android INT8 models use `ConvInteger(10)` which ONNX Runtime Web WASM does not implement;
+ * `fastconformer_full_mixed.onnx` (FP32, 4.72% CTC WER) uses standard WASM-native Conv/MatMul ops
+ * and powers both live incremental reveal and high-accuracy full-utterance grading with one download.
+ */
+export const UNIFIED_WASM_ASR_ASSETS: AsrAssetSpec[] = [
   {
     id: 'vocab.json',
     url: `${HF_ASR_BASE_URL}/vocab.json`,
     label: 'BPE Vocabulary (vocab.json)',
-    approxBytes: 19_000,
+    approxBytes: 19_010,
   },
   {
-    id: 'streaming/streaming_config.json',
-    url: `${HF_ASR_BASE_URL}/streaming/streaming_config.json`,
-    label: 'Streaming Config & Welford Priors',
-    approxBytes: 5_900,
-  },
-  {
-    id: 'streaming/mel_basis_80x257.bin',
-    url: `${HF_ASR_BASE_URL}/streaming/mel_basis_80x257.bin`,
-    label: 'Mel Filterbank (80×257)',
-    approxBytes: 82_240,
-  },
-  {
-    id: 'streaming/fastconformer_quran_streaming_int8.onnx',
-    url: `${HF_ASR_BASE_URL}/streaming/fastconformer_quran_streaming_int8.onnx`,
-    label: 'Live Streaming Quran ASR (125 MB)',
-    approxBytes: 131_532_398,
+    id: 'fastconformer_full_mixed.onnx',
+    url: `${HF_ASR_BASE_URL}/fastconformer_full_mixed.onnx`,
+    label: 'Quran FastConformer ASR Model (437 MB · Cached Offline)',
+    approxBytes: 458_050_996,
   },
 ];
 
-export const BATCH_ASSETS: AsrAssetSpec[] = [
-  {
-    id: 'vocab.json',
-    url: `${HF_ASR_BASE_URL}/vocab.json`,
-    label: 'BPE Vocabulary (vocab.json)',
-    approxBytes: 19_000,
-  },
-  {
-    id: 'fastconformer_quran_int8.onnx',
-    url: `${HF_ASR_BASE_URL}/fastconformer_quran_int8.onnx`,
-    label: 'High-Accuracy Grading ASR (125 MB)',
-    approxBytes: 131_305_000,
-  },
-];
+export const STREAMING_ASSETS: AsrAssetSpec[] = UNIFIED_WASM_ASR_ASSETS;
+export const BATCH_ASSETS: AsrAssetSpec[] = UNIFIED_WASM_ASR_ASSETS;
 
 export function getTeacherFullJsonAsset(qariId: TeacherQariId): AsrAssetSpec {
   const qari = TEACHER_QARIS[qariId];
@@ -63,9 +46,17 @@ export function getTeacherFullJsonAsset(qariId: TeacherQariId): AsrAssetSpec {
   };
 }
 
+let legacyCleaned = false;
+
 async function openAsrCache(): Promise<Cache | null> {
   if (typeof caches === 'undefined') return null;
   try {
+    if (!legacyCleaned) {
+      legacyCleaned = true;
+      LEGACY_ASR_CACHE_NAMES.forEach((oldName) => {
+        caches.delete(oldName).catch(() => undefined);
+      });
+    }
     return await caches.open(ASR_CACHE_NAME);
   } catch {
     return null;
@@ -105,7 +96,11 @@ export async function fetchAndCacheArrayBuffer(
     const buf = await response.arrayBuffer();
     onByteProgress?.(buf.byteLength, buf.byteLength);
     if (cache) {
-      await cache.put(asset.url, new Response(buf.slice(0), { status: 200 }));
+      try {
+        await cache.put(asset.url, new Response(buf, { status: 200 }));
+      } catch {
+        // ignore quota errors
+      }
     }
     return buf;
   }
@@ -132,12 +127,13 @@ export async function fetchAndCacheArrayBuffer(
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   });
+  chunks.length = 0; // Release chunk array immediately before caching
 
   if (cache) {
     try {
       await cache.put(
         asset.url,
-        new Response(merged.buffer.slice(0), {
+        new Response(merged, {
           status: 200,
           headers: {
             'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
@@ -156,12 +152,21 @@ export async function ensureAssetBundleCached(
   assets: AsrAssetSpec[],
   onProgress?: (progress: AssetDownloadProgress) => void,
 ): Promise<Record<string, ArrayBuffer>> {
-  const totalBundleBytes = assets.reduce((acc, item) => acc + item.approxBytes, 0);
+  const uniqueAssets: AsrAssetSpec[] = [];
+  const seenIds = new Set<string>();
+  assets.forEach((item) => {
+    if (!seenIds.has(item.id)) {
+      seenIds.add(item.id);
+      uniqueAssets.push(item);
+    }
+  });
+
+  const totalBundleBytes = uniqueAssets.reduce((acc, item) => acc + item.approxBytes, 0);
   let completedBytesBefore = 0;
   const results: Record<string, ArrayBuffer> = {};
 
-  for (let i = 0; i < assets.length; i += 1) {
-    const spec = assets[i];
+  for (let i = 0; i < uniqueAssets.length; i += 1) {
+    const spec = uniqueAssets[i];
     const bytesBefore = completedBytesBefore;
     const buffer = await fetchAndCacheArrayBuffer(spec, (loaded, total) => {
       const effectiveTotal = Math.max(totalBundleBytes, bytesBefore + total);
@@ -198,12 +203,10 @@ export async function getAsrCacheStats(): Promise<AsrCacheStats> {
   }
   const keys = await cache.keys();
   const urls = new Set(keys.map((req) => req.url));
-  const streamingReady = STREAMING_ASSETS.every((a) => urls.has(a.url));
-  const batchReady = BATCH_ASSETS.every((a) => urls.has(a.url));
+  const modelReady = UNIFIED_WASM_ASR_ASSETS.every((a) => urls.has(a.url));
   let estimatedBytes = 0;
   const allKnown = [
-    ...STREAMING_ASSETS,
-    ...BATCH_ASSETS,
+    ...UNIFIED_WASM_ASR_ASSETS,
     getTeacherFullJsonAsset('husary_muallim'),
     getTeacherFullJsonAsset('minshawi_teacher'),
   ];
@@ -215,8 +218,8 @@ export async function getAsrCacheStats(): Promise<AsrCacheStats> {
     }
   });
   return {
-    streamingReady,
-    batchReady,
+    streamingReady: modelReady,
+    batchReady: modelReady,
     cachedCount: urls.size,
     estimatedCachedMb: Math.round(estimatedBytes / (1024 * 1024)),
   };
@@ -225,5 +228,6 @@ export async function getAsrCacheStats(): Promise<AsrCacheStats> {
 export async function clearAsrCache(): Promise<void> {
   if (typeof caches !== 'undefined') {
     await caches.delete(ASR_CACHE_NAME);
+    await Promise.all(LEGACY_ASR_CACHE_NAMES.map((name) => caches.delete(name)));
   }
 }

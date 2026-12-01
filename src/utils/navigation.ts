@@ -470,7 +470,7 @@ export const getReciterChapterNavigationUrl = (reciterId: string, chapterId: str
  * @returns {string}
  */
 export const getCanonicalUrl = (lang: string, path: string): string =>
-  `${getBasePath()}${lang === 'en' ? '' : `/${lang}`}${path}`;
+  `${getBasePath()}${lang === 'ar' ? '' : `/${lang}`}${path}`;
 
 /**
  * Get the href link to the product updates page.
@@ -549,7 +549,7 @@ export const buildUrlWithParams = (baseUrl: string, params: Record<string, unkno
  * @param {string} locale
  */
 export const fakeNavigate = (url: string, locale: string) => {
-  window.history.pushState({}, '', `${locale === 'en' ? '' : `/${locale}`}${url}`);
+  window.history.pushState({}, '', `${locale === 'ar' ? '' : `/${locale}`}${url}`);
 };
 
 /**
@@ -561,7 +561,7 @@ export const fakeNavigate = (url: string, locale: string) => {
  * @param {string} locale
  */
 export const fakeNavigateReplace = (url: string, locale: string) => {
-  window.history.replaceState({}, '', `${locale === 'en' ? '' : `/${locale}`}${url}`);
+  window.history.replaceState({}, '', `${locale === 'ar' ? '' : `/${locale}`}${url}`);
 };
 
 /**

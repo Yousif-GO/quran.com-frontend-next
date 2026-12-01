@@ -20,7 +20,8 @@
     "sw",
     "vi"
   ],
-  "defaultLocale": "en",
+  "defaultLocale": "ar",
+  "localeDetection": false,
   "pages": {
     "*": ["common", "error", "radio", "quick-links", "onboarding", "login"],
     "/": ["quran-reader"],

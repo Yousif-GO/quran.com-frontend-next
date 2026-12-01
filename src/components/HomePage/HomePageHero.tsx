@@ -14,7 +14,8 @@ import SearchInput from '@/components/Search/SearchInput';
 import Background from '@/icons/background.svg';
 
 const HomePageHero = () => {
-  const { t } = useTranslation('common');
+  const { t, lang } = useTranslation('common');
+  const isArabic = lang.startsWith('ar');
   const [isPopularDropdownOpen, setIsPopularDropdownOpen] = useState(false);
 
   const handlePopularClick = () => {
@@ -68,7 +69,9 @@ const HomePageHero = () => {
                 letterSpacing: '0.015em',
               }}
             >
-              Free, Ad-Free, 100% On-Device AI Quran Memorization &amp; Reader
+              {isArabic
+                ? 'مجاني بدون إعلانات · تحفيظ وتسميع القرآن بالذكاء الاصطناعي ١٠٠٪ على جهازك'
+                : 'Free, Ad-Free, 100% On-Device AI Quran Memorization & Reader'}
             </div>
           </div>
           <SearchInput

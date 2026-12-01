@@ -377,16 +377,20 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
         </div>
         <div style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 10 }}>
           {isArabic
-            ? 'نماذج FastConformer INT8 مفتوحة المصدر (yousifgamalo/quran-asr-onnx) تعمل بالكامل داخل متصفحك بدون رفع صوتك.'
-            : 'Open FastConformer INT8 ONNX models (yousifgamalo/quran-asr-onnx, CC-BY-NC-4.0) run 100% locally in your browser with zero cloud upload.'}
+            ? 'نموذج FastConformer ONNX مفتوح المصدر (yousifgamalo/quran-asr-onnx، دقة ٤٫٧٢٪ WER، ~٤٣٧ ميجابايت لمرة واحدة) يعمل بالكامل داخل متصفحك بدون رفع صوتك.'
+            : 'Open FastConformer ONNX model (yousifgamalo/quran-asr-onnx, 4.72% WER, ~437 MB one-time cache) runs 100% locally in your browser with zero cloud upload.'}
         </div>
         {cacheStats && (
           <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
-            {isArabic ? 'التسميع المباشر:' : 'Streaming Model:'}{' '}
-            {cacheStats.streamingReady ? '✅ Ready' : '⬇️ On-demand'} ·{' '}
-            {isArabic ? 'نموذج التقييم الدقيق:' : 'Batch Grader:'}{' '}
-            {cacheStats.batchReady ? '✅ Ready' : '⬇️ On-demand'} (~{cacheStats.estimatedCachedMb}{' '}
-            MB cached)
+            {isArabic ? 'حالة النموذج الموحد (التسميع والتقييم):' : 'Unified ASR & Grading Model:'}{' '}
+            {cacheStats.batchReady
+              ? isArabic
+                ? '✅ جاهز دون إنترنت'
+                : '✅ Ready offline'
+              : isArabic
+              ? '⬇️ يُحمّل عند أول استخدام'
+              : '⬇️ Downloads on first use'}{' '}
+            (~{cacheStats.estimatedCachedMb} MB)
           </div>
         )}
         {downloadMsg && (

@@ -89,6 +89,18 @@ const KidsModeShell: React.FC<KidsModeShellProps> = ({ canonicalPath = '' }) => 
             <Link href="/quran" className={styles.exitBtn}>
               {isArabic ? 'الوضع العادي' : 'Normal Mode'}
             </Link>
+            <button
+              type="button"
+              className={styles.exitBtn}
+              onClick={() =>
+                router.push(router.asPath, router.asPath, {
+                  locale: isArabic ? 'en' : 'ar',
+                })
+              }
+              title={isArabic ? 'Switch to English' : 'التبديل إلى العربية'}
+            >
+              {isArabic ? 'EN' : 'عربي'}
+            </button>
             <Link
               href="/about-us"
               className={styles.exitBtn}

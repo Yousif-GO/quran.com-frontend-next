@@ -1,6 +1,6 @@
 import { isStaticBuild } from '@/utils/build';
 
-const getLocalePostfix = (locale: string) => (locale !== 'en' ? `/${locale}` : '');
+const getLocalePostfix = (locale: string) => (locale !== 'ar' ? `/${locale}` : '');
 
 export enum QuranFoundationService {
   SEARCH = 'search',
