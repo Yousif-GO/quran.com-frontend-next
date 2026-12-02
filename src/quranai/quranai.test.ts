@@ -37,6 +37,7 @@ import {
   JUZ_AMMA_TAJWEED_PAGES,
   JUZ_TABARAK_TAJWEED_PAGES,
 } from '@/quranai/tajweed/madaniPageIndex';
+import { decidePostGradeTransition } from '@/quranai/teacher/lessonFlow';
 import { buildMistakeTailTurn, sanitizeTurns } from '@/quranai/teacher/teacherRepository';
 import {
   KidsRewardsState,
@@ -361,5 +362,170 @@ describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
     expect(migrated.readingPreferences.readingPreference).toBe(ReadingPreference.Reading);
     expect(migrated.theme.type).toBe(ThemeType.Light);
     expect(migrated.fundraisingBanner.isHomepageBannerVisible).toBe(false);
+  });
+
+  it('auto-plays next Ayah/turn on pass and auto-repeats turn or mistake tail on failed score', () => {
+    const turn: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 2,
+      qariStartSec: 0,
+      qariEndSec: 4,
+      kidsStartSec: 4,
+      kidsEndSec: 8,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['بِسْمِ', 'ٱللَّهِ', 'ٱلرَّحْمَٰنِ'],
+      normalizedWords: ['بسم', 'الله', 'الرحمن'],
+      qariOnnxWords: ['بِسْمِ', 'اللَّهِ', 'الرَّحْمَٰنِ'],
+      tokenIds: [],
+    };
+    const passedOutcome = {
+      evaluation: {
+        surah: 1,
+        ayah: 1,
+        scorePercent: 95,
+        wordAccuracy: 1,
+        tashkeelAccuracy: 0.95,
+        passed: true,
+        noSpeechDetected: false,
+        wordGrades: [],
+      },
+      starsEarned: 3,
+      missedWordIndices: [],
+      tashkeelSlipIndices: [],
+    };
+    const failedOutcome = {
+      evaluation: {
+        surah: 1,
+        ayah: 1,
+        scorePercent: 50,
+        wordAccuracy: 0.5,
+        tashkeelAccuracy: 0.5,
+        passed: false,
+        noSpeechDetected: false,
+        wordGrades: [],
+      },
+      starsEarned: 0,
+      missedWordIndices: [1],
+      tashkeelSlipIndices: [],
+    };
+
+    // Passed Ayah -> auto-plays Next Ayah
+    const nextAyah = decidePostGradeTransition({
+      outcome: passedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 1,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(nextAyah).toMatchObject({ kind: 'NEXT_AYAH', nextAyah: 2, autoPlay: true });
+
+    // Passed multi-turn phrase -> auto-plays Next Turn
+    const nextTurn = decidePostGradeTransition({
+      outcome: passedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 2,
+      ayah: 2,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(nextTurn).toMatchObject({ kind: 'NEXT_TURN', nextTurnIndex: 1, autoPlay: true });
+
+    // Passed Ayah with repeat target > 1 -> auto-repeats same Ayah
+    const repeatAyah = decidePostGradeTransition({
+      outcome: passedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 1,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 3,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(repeatAyah).toMatchObject({
+      kind: 'REPEAT_AYAH',
+      nextAyahRepeatDone: 1,
+      autoPlay: true,
+    });
+
+    // Failed score with repeatFromFirstMistakeOnly=true -> auto-repeats sliced mistake tail
+    const retryTail = decidePostGradeTransition({
+      outcome: failedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 1,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(retryTail.kind).toBe('AUTO_RETRY');
+    if (retryTail.kind === 'AUTO_RETRY') {
+      expect(retryTail.autoPlay).toBe(true);
+      expect(retryTail.isMistakeTailRetry).toBe(true);
+      expect(retryTail.retryTurn.wordStartIdx).toBe(1);
+    }
+
+    // Failed score with repeatFromFirstMistakeOnly=false -> auto-repeats full turn
+    const retryFull = decidePostGradeTransition({
+      outcome: failedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 1,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: false,
+    });
+    expect(retryFull.kind).toBe('AUTO_RETRY');
+    if (retryFull.kind === 'AUTO_RETRY') {
+      expect(retryFull.autoPlay).toBe(true);
+      expect(retryFull.isMistakeTailRetry).toBe(false);
+      expect(retryFull.retryTurn.wordStartIdx).toBe(0);
+    }
+
+    // Final Ayah passed -> Surah Completed celebration
+    const done = decidePostGradeTransition({
+      outcome: passedOutcome,
+      turnGraded: turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 7,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(done).toEqual({ kind: 'SURAH_COMPLETED' });
   });
 });
