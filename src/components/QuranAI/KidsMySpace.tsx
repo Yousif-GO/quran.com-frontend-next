@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import classNames from 'classnames';
 import Link from 'next/link';
@@ -16,6 +16,17 @@ import {
 import { KidsSettingsState, kidsSettingsStore } from '@/quranai/stores/kidsSettingsStore';
 import { rewardsStore } from '@/quranai/stores/rewardsStore';
 import { surahAnalysisStore } from '@/quranai/stores/surahAnalysisStore';
+import {
+  ALL_TAJWEED_PAGES,
+  JUZ_AMMA_TAJWEED_PAGES,
+  JUZ_TABARAK_TAJWEED_PAGES,
+} from '@/quranai/tajweed/madaniPageIndex';
+import {
+  clearTajweedPageCache,
+  downloadTajweedPagesBatch,
+  getTajweedCacheStats,
+  TajweedCacheStats,
+} from '@/quranai/tajweed/tajweedPageStore';
 import {
   estimateWordAudioWindow,
   getSurahNameEn,
@@ -51,6 +62,10 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
   const [cacheStats, setCacheStats] = useState<AsrCacheStats | null>(null);
   const [downloadingPercent, setDownloadingPercent] = useState<number | null>(null);
   const [downloadMsg, setDownloadMsg] = useState('');
+  const [tajweedStats, setTajweedStats] = useState<TajweedCacheStats | null>(null);
+  const [tajweedDownloadPct, setTajweedDownloadPct] = useState<number | null>(null);
+  const [tajweedMsg, setTajweedMsg] = useState('');
+  const tajweedAbortRef = useRef<AbortController | null>(null);
   const [selectedSurah, setSelectedSurah] = useState<number | null>(initialExpandedSurah);
   const [playingWordKey, setPlayingWordKey] = useState<string | null>(null);
 
@@ -63,13 +78,67 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
   }, [initialExpandedSurah]);
 
   const refreshCacheStats = async () => {
-    const stats = await getAsrCacheStats();
+    const [stats, tStats] = await Promise.all([getAsrCacheStats(), getTajweedCacheStats()]);
     setCacheStats(stats);
+    setTajweedStats(tStats);
   };
 
   useEffect(() => {
     refreshCacheStats().catch(() => undefined);
+    return () => {
+      tajweedAbortRef.current?.abort();
+    };
   }, []);
+
+  const handleDownloadTajweedPages = async (
+    pages: readonly number[],
+    labelAr: string,
+    labelEn: string,
+  ) => {
+    tajweedAbortRef.current?.abort();
+    const controller = new AbortController();
+    tajweedAbortRef.current = controller;
+    setTajweedDownloadPct(0);
+    setTajweedMsg(isArabic ? `جاري تحميل ${labelAr}...` : `Downloading ${labelEn}...`);
+    try {
+      const updated = await downloadTajweedPagesBatch(
+        pages,
+        (p) => {
+          setTajweedDownloadPct(p.percent);
+          setTajweedMsg(
+            isArabic
+              ? `صفحة ${p.currentPage} (${p.completedPages}/${p.totalPages} — ${p.percent}٪)`
+              : `Page ${p.currentPage} (${p.completedPages}/${p.totalPages} — ${p.percent}%)`,
+          );
+        },
+        controller.signal,
+      );
+      setTajweedStats(updated);
+      setTajweedMsg(
+        isArabic
+          ? `✅ اكتمل حفظ ${updated.cachedPagesCount} / ${updated.totalPages} صفحة تجويد للعمل دون إنترنت`
+          : `✅ Saved ${updated.cachedPagesCount} / ${updated.totalPages} Tajweed pages for offline use`,
+      );
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setTajweedMsg(isArabic ? 'تم إيقاف التحميل' : 'Download paused');
+        const partial = await getTajweedCacheStats();
+        setTajweedStats(partial);
+      } else {
+        setTajweedMsg(err?.message || (isArabic ? 'تعذر التحميل' : 'Download failed'));
+      }
+    } finally {
+      setTajweedDownloadPct(null);
+      tajweedAbortRef.current = null;
+    }
+  };
+
+  const handleClearTajweedPages = async () => {
+    tajweedAbortRef.current?.abort();
+    await clearTajweedPageCache();
+    await refreshCacheStats();
+    setTajweedMsg(isArabic ? 'تم مسح صفحات التجويد المحفوظة' : 'Tajweed pages cache cleared');
+  };
 
   const handleSaveName = () => {
     rewardsStore.setLearnerName(nameDraft);
@@ -367,7 +436,110 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
         </div>
       </div>
 
-      {/* 3. Offline On-Device AI Models Manager */}
+      {/* 3. Offline Tajweed Mushaf Pages Downloader (Kids & Normal View) */}
+      <div className={styles.cardSurface}>
+        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>
+          📖{' '}
+          {isArabic
+            ? 'صفحات مصحف التجويد للعمل دون إنترنت'
+            : 'Offline Tajweed Mushaf Pages (Kids & Normal View)'}
+        </div>
+        <div style={{ fontSize: 12.5, opacity: 0.8, marginBottom: 10 }}>
+          {isArabic
+            ? 'احفظ صفحات مصحف التجويد الملون وخطوطها على جهازك لتعمل الصفحة الكاملة في وضع الأطفال والوضع العادي بدون إنترنت.'
+            : 'Save color-coded Tajweed V4 Mushaf pages & fonts locally so Full-Page Tajweed works 100% offline in both Kids Mode and Normal Mode.'}
+        </div>
+        {tajweedStats && (
+          <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
+            {tajweedStats.fullQuranReady
+              ? isArabic
+                ? `✅ المصحف كاملاً جاهز دون إنترنت (${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} صفحة · ~${tajweedStats.estimatedMb} MB)`
+                : `✅ Full Quran Tajweed ready offline (${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} pages · ~${tajweedStats.estimatedMb} MB)`
+              : isArabic
+              ? `الصفحات المحفوظة: ${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} صفحة (~${tajweedStats.estimatedMb} MB)`
+              : `Cached Tajweed pages: ${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} (~${tajweedStats.estimatedMb} MB)`}
+          </div>
+        )}
+        {tajweedMsg && (
+          <div style={{ fontSize: 12.5, color: '#0f766e', fontWeight: 700, marginBottom: 8 }}>
+            {tajweedMsg}
+          </div>
+        )}
+        {tajweedDownloadPct !== null && (
+          <div className={styles.progressTrack} style={{ marginBottom: 10 }}>
+            <div className={styles.progressFill} style={{ width: `${tajweedDownloadPct}%` }} />
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            disabled={tajweedDownloadPct !== null}
+            className={styles.segBtnActive}
+            style={{
+              border: 'none',
+              borderRadius: 12,
+              padding: '9px 14px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+            onClick={() =>
+              handleDownloadTajweedPages(
+                JUZ_AMMA_TAJWEED_PAGES,
+                'جزء عمّ + الفاتحة (٢٤ صفحة)',
+                "Juz 'Amma + Fatiha (24 pages)",
+              )
+            }
+          >
+            {tajweedStats?.juzAmmaReady ? '✅' : '⬇️'}{' '}
+            {isArabic ? 'جزء عمّ + الفاتحة (٢٤ صفحة)' : "Juz 'Amma + Fatiha (24 pages)"}
+          </button>
+          <button
+            type="button"
+            disabled={tajweedDownloadPct !== null}
+            className={styles.exitBtn}
+            onClick={() =>
+              handleDownloadTajweedPages(
+                JUZ_TABARAK_TAJWEED_PAGES,
+                'جزء تبارك (٢٠ صفحة)',
+                'Juz 29 Tabarak (20 pages)',
+              )
+            }
+          >
+            {tajweedStats?.juzTabarakReady ? '✅' : '⬇️'}{' '}
+            {isArabic ? 'جزء تبارك (٢٠ صفحة)' : 'Juz 29 (20 pages)'}
+          </button>
+          <button
+            type="button"
+            disabled={tajweedDownloadPct !== null}
+            className={styles.exitBtn}
+            onClick={() =>
+              handleDownloadTajweedPages(
+                ALL_TAJWEED_PAGES,
+                'المصحف كاملاً بالتجويد (٦٠٤ صفحة)',
+                'Full Quran Tajweed (604 pages)',
+              )
+            }
+          >
+            {tajweedStats?.fullQuranReady ? '✅' : '⬇️'}{' '}
+            {isArabic ? 'المصحف كاملاً (٦٠٤ صفحة)' : 'All 604 Tajweed Pages (~62 MB)'}
+          </button>
+          {tajweedDownloadPct !== null ? (
+            <button
+              type="button"
+              className={styles.exitBtn}
+              onClick={() => tajweedAbortRef.current?.abort()}
+            >
+              ⏹ {isArabic ? 'إيقاف' : 'Stop'}
+            </button>
+          ) : (
+            <button type="button" className={styles.exitBtn} onClick={handleClearTajweedPages}>
+              🗑️ {isArabic ? 'مسح الصفحات' : 'Clear Pages'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 4. Offline On-Device AI Models Manager */}
       <div className={styles.cardSurface}>
         <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>
           🧠{' '}

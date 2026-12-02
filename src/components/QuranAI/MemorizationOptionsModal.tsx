@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import classNames from 'classnames';
 import Link from 'next/link';
@@ -8,6 +8,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import CrescentIslandIcon from './CrescentIslandIcon';
 import styles from './MemorizationOptionsModal.module.scss';
 
+import { ALL_TAJWEED_PAGES, JUZ_AMMA_TAJWEED_PAGES } from '@/quranai/tajweed/madaniPageIndex';
+import {
+  downloadTajweedPagesBatch,
+  getTajweedCacheStats,
+  TajweedCacheStats,
+} from '@/quranai/tajweed/tajweedPageStore';
 import {
   getAyahCountForSurah,
   getSurahNameAr,
@@ -59,8 +65,29 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
   const [rangeStartAyah, setRangeStartAyah] = useState(currentAyah);
   const [rangeEndAyah, setRangeEndAyah] = useState(Math.min(maxAyah, currentAyah + 4));
   const [rangeRepeats, setRangeRepeats] = useState(-1);
+  const [tajweedStats, setTajweedStats] = useState<TajweedCacheStats | null>(null);
+  const [tajweedPct, setTajweedPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!mem.isOptionsModalOpen) return;
+    getTajweedCacheStats()
+      .then(setTajweedStats)
+      .catch(() => undefined);
+  }, [mem.isOptionsModalOpen]);
 
   if (!mem.isOptionsModalOpen) return null;
+
+  const handleDownloadTajweed = async (pages: readonly number[]) => {
+    setTajweedPct(0);
+    try {
+      const updated = await downloadTajweedPagesBatch(pages, (p) => setTajweedPct(p.percent));
+      setTajweedStats(updated);
+    } catch {
+      // ignore if cancelled
+    } finally {
+      setTajweedPct(null);
+    }
+  };
 
   const close = () => dispatch(setMemorizationOptionsOpen(false));
 
@@ -294,7 +321,51 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
           </div>
         </div>
 
-        {/* 4. Memory Flashcards & Single Kids Mode Gateway */}
+        {/* 4. Offline Tajweed Mushaf Pages */}
+        <div className={styles.section}>
+          <div className={styles.rowBetween}>
+            <div>
+              <div className={styles.rowTitle}>
+                📖 {isArabic ? 'صفحات مصحف التجويد دون إنترنت' : 'Offline Tajweed Mushaf Pages'}
+              </div>
+              <div className={styles.rowHint}>
+                {tajweedPct !== null
+                  ? isArabic
+                    ? `جاري الحفظ... ${tajweedPct}٪`
+                    : `Downloading Tajweed pages... ${tajweedPct}%`
+                  : tajweedStats
+                  ? isArabic
+                    ? `محفوظ: ${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} صفحة (~${tajweedStats.estimatedMb} MB)`
+                    : `Cached: ${tajweedStats.cachedPagesCount} / ${tajweedStats.totalPages} pages (~${tajweedStats.estimatedMb} MB)`
+                  : isArabic
+                  ? 'حمّل صفحات التجويد للعمل دون إنترنت'
+                  : 'Download Tajweed pages for full offline reading'}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={styles.chip}
+                disabled={tajweedPct !== null}
+                onClick={() => handleDownloadTajweed(JUZ_AMMA_TAJWEED_PAGES)}
+              >
+                {tajweedStats?.juzAmmaReady ? '✅' : '⬇️'}{' '}
+                {isArabic ? 'جزء عمّ (٢٤)' : "Juz 'Amma (24)"}
+              </button>
+              <button
+                type="button"
+                className={styles.primaryActionBtn}
+                disabled={tajweedPct !== null}
+                onClick={() => handleDownloadTajweed(ALL_TAJWEED_PAGES)}
+              >
+                {tajweedStats?.fullQuranReady ? '✅' : '⬇️'}{' '}
+                {isArabic ? 'المصحف (٦٠٤)' : 'All 604 Pages'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 5. Memory Flashcards & Single Kids Mode Gateway */}
         <div className={styles.gatewayRow}>
           <Link href="/flashcards" className={styles.gatewayCard} onClick={close}>
             <span style={{ fontSize: 22 }} aria-hidden="true">

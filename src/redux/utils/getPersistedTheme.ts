@@ -1,10 +1,12 @@
 import { RootState } from '../RootState';
 import SliceName from '../types/SliceName';
+import ThemeType from '../types/ThemeType';
 
 // NOTE: This key must stay in sync with `persistConfig.key` in `store.ts`.
 // `redux-persist` prefixes the key with `persist:`, so if `persistConfig.key`
 // changes from 'root', this constant must be updated accordingly.
 const PERSIST_KEY = 'persist:root';
+const MIN_LIGHT_DEFAULT_VERSION = 49;
 
 /**
  * Get persisted theme from localStorage to prevent theme flash when locale changes.
@@ -24,6 +26,20 @@ const getPersistedTheme = (): RootState[SliceName.THEME] | null => {
     }
 
     const parsed = JSON.parse(persistedState);
+    // For stores created prior to migration 49, default cleanly to Light immediately
+    // before redux-persist migration completes so there is zero dark flash.
+    const persistMetaKey = '_persist';
+    const persistMetaRaw = parsed[persistMetaKey];
+    if (persistMetaRaw) {
+      const persistMeta = JSON.parse(persistMetaRaw);
+      if (
+        typeof persistMeta?.version === 'number' &&
+        persistMeta.version < MIN_LIGHT_DEFAULT_VERSION
+      ) {
+        return { type: ThemeType.Light };
+      }
+    }
+
     const themeState = parsed[SliceName.THEME];
     if (!themeState) {
       return null;

@@ -8,12 +8,18 @@ import useTranslation from 'next-translate/useTranslation';
 import NextSeoWrapper from '@/components/NextSeoWrapper';
 import GlowingMicButton, { MicOrbMode } from '@/components/QuranAI/GlowingMicButton';
 import styles from '@/components/QuranAI/KidsLessonClassroom.module.scss';
+import KidsTajweedMushafPage from '@/components/QuranAI/KidsTajweedMushafPage';
 import { quranAsrClient } from '@/quranai/asr/asrClient';
 import { AyahRevealSpec, computeNextRevealedCount } from '@/quranai/asr/tasmeeMatcher';
 import { BrowserMicRecorder } from '@/quranai/audio/micRecorder';
 import { kidsSettingsStore, useKidsSettings } from '@/quranai/stores/kidsSettingsStore';
 import { rewardsStore } from '@/quranai/stores/rewardsStore';
 import { surahAnalysisStore } from '@/quranai/stores/surahAnalysisStore';
+import {
+  AYAH_FOR_PAGE,
+  getMadaniPageForSurahAyah,
+  SURA_FOR_PAGE,
+} from '@/quranai/tajweed/madaniPageIndex';
 import {
   buildMistakeTailTurn,
   estimateWordAudioWindow,
@@ -61,6 +67,7 @@ const KidsLessonPage: NextPage = () => {
   const [surah, setSurah] = useState(initialSurah);
   const [ayah, setAyah] = useState(initialAyah);
   const [practiceMode, setPracticeMode] = useState<KidsPracticeMode>(initialMode);
+  const [viewMode, setViewMode] = useState<'TAJWEED_PAGE' | 'AYAH_CARD'>('TAJWEED_PAGE');
   const [stage, setStage] = useState<ClassroomStage>(ClassroomStage.IDLE);
   const [verseSpec, setVerseSpec] = useState<TeacherVerseSpec | null>(null);
   const [turnIndex, setTurnIndex] = useState(0);
@@ -636,7 +643,7 @@ const KidsLessonPage: NextPage = () => {
   } else if (stage === ClassroomStage.SCORING) {
     stageHeading = isArabic
       ? '🧠 جاري التقييم المحلي على جهازك...'
-      : '🧠 Grading On-Device (FastConformer INT8)...';
+      : '🧠 Grading On-Device (FastConformer ONNX)...';
     stageSub = isArabic
       ? 'فحص الرسم والمخارج والتشكيل'
       : 'Checking Rasm, Makharij & Tashkeel locally';
@@ -730,25 +737,43 @@ const KidsLessonPage: NextPage = () => {
               </button>
             </div>
 
-            <button
-              type="button"
-              className={styles.backBtn}
-              onClick={() =>
-                kidsSettingsStore.update({
-                  selectedTeacherQari:
-                    settings.selectedTeacherQari === 'husary_muallim'
-                      ? 'minshawi_teacher'
-                      : 'husary_muallim',
-                })
-              }
-            >
-              🕌{' '}
-              {isArabic
-                ? qariInfo.nameAr
-                : qariInfo.id === 'husary_muallim'
-                ? 'Husary Muallim'
-                : 'Minshawi Kids'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={styles.backBtn}
+                onClick={() =>
+                  setViewMode((prev) => (prev === 'TAJWEED_PAGE' ? 'AYAH_CARD' : 'TAJWEED_PAGE'))
+                }
+              >
+                {viewMode === 'TAJWEED_PAGE'
+                  ? isArabic
+                    ? '🔤 بطاقة الآية'
+                    : '🔤 Ayah Card'
+                  : isArabic
+                  ? '📖 صفحة التجويد الكاملة'
+                  : '📖 Full Tajweed Page'}
+              </button>
+
+              <button
+                type="button"
+                className={styles.backBtn}
+                onClick={() =>
+                  kidsSettingsStore.update({
+                    selectedTeacherQari:
+                      settings.selectedTeacherQari === 'husary_muallim'
+                        ? 'minshawi_teacher'
+                        : 'husary_muallim',
+                  })
+                }
+              >
+                🕌{' '}
+                {isArabic
+                  ? qariInfo.nameAr
+                  : qariInfo.id === 'husary_muallim'
+                  ? 'Husary Muallim'
+                  : 'Minshawi Kids'}
+              </button>
+            </div>
           </div>
 
           {/* Stage Banner */}
@@ -777,73 +802,119 @@ const KidsLessonPage: NextPage = () => {
             )}
           </div>
 
-          {/* Interactive Mushaf Verse Canvas */}
-          <section className={styles.mushafCard} aria-label="Quran Verse Practice Card">
-            <div className={styles.wordsFlow}>
-              {displayWords.map((word, idx) => {
-                const grade = lastOutcome?.evaluation.wordGrades?.[idx];
-                const isMaskingActive =
-                  stage === ClassroomStage.CHILD_RECITING ||
-                  stage === ClassroomStage.TASMEE_STREAMING ||
-                  (practiceMode === KidsPracticeMode.RECITE_AND_REVEAL &&
-                    stage === ClassroomStage.IDLE);
-                const isHidden = isMaskingActive && idx >= revealedCount;
+          {/* Full-Page Color-Coded Tajweed Mushaf View (DEFAULT) or Focused Ayah Card */}
+          {viewMode === 'TAJWEED_PAGE' ? (
+            <>
+              <KidsTajweedMushafPage
+                pageNumber={getMadaniPageForSurahAyah(surah, ayah)}
+                activeSurah={surah}
+                activeAyah={ayah}
+                activeTurn={currentTurn}
+                practiceMode={practiceMode}
+                stage={stage}
+                revealedCount={revealedCount}
+                lastOutcome={lastOutcome}
+                isArabic={isArabic}
+                onTapWordForSlowMo={handleSlowMoWordTap}
+                onSelectAyah={(targetSurah, targetAyah) => {
+                  stopAllMedia();
+                  setSurah(targetSurah);
+                  setAyah(targetAyah);
+                }}
+                onJumpToPage={(targetPage) => {
+                  stopAllMedia();
+                  const nextSurah = SURA_FOR_PAGE[targetPage - 1] || 1;
+                  const nextAyah = AYAH_FOR_PAGE[targetPage - 1] || 1;
+                  setSurah(nextSurah);
+                  setAyah(nextAyah);
+                }}
+              />
+              {isListeningStage && (
+                <div className={styles.waveformRow} aria-hidden="true">
+                  {waveformBars.map((b, i) => (
+                    <div
+                      // eslint-disable-next-line react/no-array-index-key
+                      key={i}
+                      className={styles.waveformBar}
+                      style={{ height: `${Math.max(6, Math.round(b * 34))}px` }}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <section className={styles.mushafCard} aria-label="Quran Verse Practice Card">
+              <div className={styles.wordsFlow}>
+                {displayWords.map((word, idx) => {
+                  const grade = lastOutcome?.evaluation.wordGrades?.[idx];
+                  const isMaskingActive =
+                    stage === ClassroomStage.CHILD_RECITING ||
+                    stage === ClassroomStage.TASMEE_STREAMING ||
+                    (practiceMode === KidsPracticeMode.RECITE_AND_REVEAL &&
+                      stage === ClassroomStage.IDLE);
+                  const isHidden = isMaskingActive && idx >= revealedCount;
 
-                let statusClass = '';
-                let tagText = '';
-                if (stage === ClassroomStage.QARI_RECITING) {
-                  statusClass = styles.wordActivePlayback;
-                } else if (grade && !isMaskingActive) {
-                  if (grade.status === WordGradeStatus.CORRECT) {
-                    statusClass = styles.wordCorrect;
-                    tagText = '✓';
-                  } else if (grade.status === WordGradeStatus.TASHKEEL_ERROR) {
-                    statusClass = styles.wordTashkeel;
-                    tagText = isArabic ? 'حركة' : 'Harakah';
-                  } else if (grade.status === WordGradeStatus.WORD_ERROR) {
-                    statusClass = styles.wordError;
-                    tagText = isArabic ? 'خطأ' : 'Retry';
-                  } else if (grade.status === WordGradeStatus.MISSING) {
-                    statusClass = styles.wordMissing;
-                    tagText = isArabic ? 'نسيان' : 'Missed';
+                  let statusClass = '';
+                  let tagText = '';
+                  if (stage === ClassroomStage.QARI_RECITING) {
+                    statusClass = styles.wordActivePlayback;
+                  } else if (grade && !isMaskingActive) {
+                    if (grade.status === WordGradeStatus.CORRECT) {
+                      statusClass = styles.wordCorrect;
+                      tagText = '✓';
+                    } else if (grade.status === WordGradeStatus.TASHKEEL_ERROR) {
+                      statusClass = styles.wordTashkeel;
+                      tagText = isArabic ? 'حركة' : 'Harakah';
+                    } else if (grade.status === WordGradeStatus.WORD_ERROR) {
+                      statusClass = styles.wordError;
+                      tagText = isArabic ? 'خطأ' : 'Retry';
+                    } else if (grade.status === WordGradeStatus.MISSING) {
+                      statusClass = styles.wordMissing;
+                      tagText = isArabic ? 'نسيان' : 'Missed';
+                    }
                   }
-                }
 
-                return (
-                  <button
-                    key={`${surah}:${ayah}:${idx}`}
-                    type="button"
-                    onClick={() => handleSlowMoWordTap(idx)}
-                    title={isArabic ? 'اضغط للاستماع ببطء 0.75×' : 'Tap to hear at 0.75× Slow-Mo'}
-                    className={classNames(styles.wordPill, statusClass, {
-                      [styles.wordHidden]: isHidden,
-                    })}
-                  >
-                    <span className={styles.wordGlyph}>{word}</span>
-                    {tagText && <span className={styles.wordTag}>{tagText}</span>}
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={`${surah}:${ayah}:${idx}`}
+                      type="button"
+                      onClick={() => handleSlowMoWordTap(idx)}
+                      title={isArabic ? 'اضغط للاستماع ببطء 0.75×' : 'Tap to hear at 0.75× Slow-Mo'}
+                      className={classNames(styles.wordPill, statusClass, {
+                        [styles.wordHidden]: isHidden,
+                      })}
+                    >
+                      <span
+                        className={styles.wordGlyph}
+                        style={{ fontFamily: 'UthmanicHafs, serif' }}
+                      >
+                        {word}
+                      </span>
+                      {tagText && <span className={styles.wordTag}>{tagText}</span>}
+                    </button>
+                  );
+                })}
 
-              {/* End-of-Ayah medallion always remains visible */}
-              <span className={styles.ayahEndMedallion} aria-hidden="true">
-                ﴿{toArabicDigits(ayah)}﴾
-              </span>
-            </div>
-
-            {isListeningStage && (
-              <div className={styles.waveformRow} aria-hidden="true">
-                {waveformBars.map((b, i) => (
-                  <div
-                    // eslint-disable-next-line react/no-array-index-key
-                    key={i}
-                    className={styles.waveformBar}
-                    style={{ height: `${Math.max(6, Math.round(b * 34))}px` }}
-                  />
-                ))}
+                {/* End-of-Ayah medallion always remains visible */}
+                <span className={styles.ayahEndMedallion} aria-hidden="true">
+                  ﴿{toArabicDigits(ayah)}﴾
+                </span>
               </div>
-            )}
-          </section>
+
+              {isListeningStage && (
+                <div className={styles.waveformRow} aria-hidden="true">
+                  {waveformBars.map((b, i) => (
+                    <div
+                      // eslint-disable-next-line react/no-array-index-key
+                      key={i}
+                      className={styles.waveformBar}
+                      style={{ height: `${Math.max(6, Math.round(b * 34))}px` }}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Evaluation Summary Strip */}
           {lastOutcome && (

@@ -37,13 +37,24 @@ module.exports = [
     },
   },
   {
+    urlPattern: /\/fonts\/quran\/hafs\/v4\/.*\.(?:woff2|woff|ttf)$/i,
+    handler: 'CacheFirst',
+    options: {
+      cacheName: 'tajweed-v4-fonts',
+      expiration: {
+        maxEntries: 650,
+        maxAgeSeconds: 365 * 24 * 60 * 60, // 365 days
+      },
+    },
+  },
+  {
     urlPattern: /\.(?:eot|otf|ttc|ttf|woff|woff2|font.css)$/i,
     handler: 'StaleWhileRevalidate',
     options: {
       cacheName: 'static-font-assets',
       expiration: {
-        maxEntries: 4,
-        maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
+        maxEntries: 64,
+        maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
       },
     },
   },

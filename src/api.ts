@@ -3,6 +3,10 @@ import { camelizeKeys } from 'humps';
 import { NextApiRequest } from 'next';
 
 import {
+  mirrorOnlinePageResponseToCache,
+  tryResolveOfflineApiRequest,
+} from '@/quranai/tajweed/tajweedPageStore';
+import {
   AyahHadithsBackendResponse,
   AyahHadithsResponse,
   HadithCountResponse,
@@ -73,40 +77,49 @@ import AudioData from 'types/AudioData';
 
 export const OFFLINE_ERROR = 'OFFLINE';
 
+const fetchWithOfflineFallback = async <T>(
+  input: RequestInfo,
+  reqInit: RequestInit,
+  reqUrl: string,
+  fullResponse: boolean,
+): Promise<{ res?: Response; offline?: T }> => {
+  try {
+    return { res: await fetch(input, reqInit) };
+  } catch (networkErr) {
+    if (!fullResponse && typeof window !== 'undefined') {
+      const offline = await tryResolveOfflineApiRequest<T>(reqUrl);
+      if (offline) return { offline };
+    }
+    throw networkErr;
+  }
+};
+
 export const fetcher = async function fetcher<T>(
   input: RequestInfo,
   init: RequestInit = {},
   fullResponse: boolean = false,
 ): Promise<T> {
-  // if the user is not online when making the API call
+  const reqUrl = typeof input === 'string' ? input : input.url;
   if (typeof window !== 'undefined' && !window.navigator.onLine) {
+    const offline = fullResponse ? null : await tryResolveOfflineApiRequest<T>(reqUrl);
+    if (offline) return offline;
     throw new Error(OFFLINE_ERROR);
   }
-  const req: NextApiRequest = {
-    url: typeof input === 'string' ? input : input.url,
+  const req = {
+    url: reqUrl,
     method: init.method || 'GET',
     body: init.body,
     headers: init.headers,
     query: {},
   } as NextApiRequest;
-
-  const additionalHeaders = getAdditionalHeaders(req);
-
-  const reqInit = {
-    ...init,
-    headers: {
-      ...init.headers,
-      ...additionalHeaders,
-    },
-  };
-
-  const res = await fetch(input, reqInit);
+  const reqInit = { ...init, headers: { ...init.headers, ...getAdditionalHeaders(req) } };
+  const { res, offline } = await fetchWithOfflineFallback<T>(input, reqInit, reqUrl, fullResponse);
+  if (offline !== undefined) return offline;
   if (fullResponse) return res as unknown as T;
-  if (!res.ok || res.status === 500 || res.status === 404) {
-    throw res;
-  }
-  const json = await res.json();
-  return camelizeKeys(json);
+  if (!res.ok || res.status === 500 || res.status === 404) throw res;
+  const camelized = camelizeKeys(await res.json());
+  mirrorOnlinePageResponseToCache(reqUrl, camelized);
+  return camelized;
 };
 
 /**

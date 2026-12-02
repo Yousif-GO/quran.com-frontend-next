@@ -27,6 +27,16 @@ import {
   buildSurahJourneyPlan,
   QURAN_JUZ_SPECS,
 } from '@/quranai/stores/surahJourney';
+import {
+  ALL_TAJWEED_PAGES,
+  buildOfflinePagesLookupForChapter,
+  buildOfflinePagesLookupForPage,
+  getJuzForMadaniPage,
+  getMadaniPageBounds,
+  getMadaniPageForSurahAyah,
+  JUZ_AMMA_TAJWEED_PAGES,
+  JUZ_TABARAK_TAJWEED_PAGES,
+} from '@/quranai/tajweed/madaniPageIndex';
 import { buildMistakeTailTurn, sanitizeTurns } from '@/quranai/teacher/teacherRepository';
 import {
   KidsRewardsState,
@@ -37,6 +47,11 @@ import {
   TurnSpec,
   WordGradeStatus,
 } from '@/quranai/types';
+import DEFAULT_SETTINGS from '@/redux/defaultSettings/defaultSettings';
+import arSettings from '@/redux/defaultSettings/locales/ar';
+import enSettings from '@/redux/defaultSettings/locales/en';
+import urSettings from '@/redux/defaultSettings/locales/ur';
+import migrations from '@/redux/migrations';
 import memorizationReducer, {
   isVerseInsideRange,
   openTasmeeReady,
@@ -45,6 +60,8 @@ import memorizationReducer, {
   setRevealMode,
   setWordWindowSize,
 } from '@/redux/slices/QuranReader/memorization';
+import ThemeType from '@/redux/types/ThemeType';
+import { QuranFont, ReadingPreference } from '@/types/QuranReader';
 
 describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
   it('builds valid 80x257 Slaney Mel filterbank and normalizes speech with Bessel CMVN', () => {
@@ -294,5 +311,55 @@ describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
         completedRepetitions: 0,
       }),
     ).toBe(false);
+  });
+
+  it('resolves exact Madani 604-page offline lookup and defaults to Tajweed V4 + Full Page + Light theme', () => {
+    expect(getMadaniPageForSurahAyah(1, 1)).toBe(1);
+    expect(getMadaniPageForSurahAyah(2, 1)).toBe(2);
+    expect(getMadaniPageForSurahAyah(2, 6)).toBe(3);
+    expect(getMadaniPageForSurahAyah(112, 1)).toBe(604);
+    expect(getMadaniPageForSurahAyah(114, 6)).toBe(604);
+
+    expect(getJuzForMadaniPage(1)).toBe(1);
+    expect(getJuzForMadaniPage(582)).toBe(30);
+    expect(getJuzForMadaniPage(604)).toBe(30);
+
+    expect(getMadaniPageBounds(1)).toEqual({ from: '1:1', to: '1:7' });
+    expect(getMadaniPageBounds(604)).toEqual({ from: '112:1', to: '114:6' });
+
+    const fatihaLookup = buildOfflinePagesLookupForChapter(1);
+    expect(fatihaLookup.totalPage).toBe(1);
+    expect(fatihaLookup.pages['1']).toMatchObject({ from: '1:1', to: '1:7' });
+
+    const ikhlasLookup = buildOfflinePagesLookupForChapter(112);
+    expect(ikhlasLookup.totalPage).toBe(1);
+    expect(ikhlasLookup.pages['604']).toMatchObject({ from: '112:1', to: '112:4' });
+
+    const page604Lookup = buildOfflinePagesLookupForPage(604);
+    expect(page604Lookup.lookupRange).toEqual({ from: '112:1', to: '114:6' });
+
+    expect(JUZ_AMMA_TAJWEED_PAGES).toHaveLength(24);
+    expect(JUZ_TABARAK_TAJWEED_PAGES).toHaveLength(20);
+    expect(ALL_TAJWEED_PAGES).toHaveLength(604);
+
+    // Verify Tajweed V4 + Full-Page Reading + Light Background defaults across locales
+    [DEFAULT_SETTINGS, arSettings, enSettings, urSettings].forEach((cfg) => {
+      expect(cfg.quranReaderStyles.quranFont).toBe(QuranFont.TajweedV4);
+      expect(cfg.quranReaderStyles.showTajweedRules).toBe(true);
+      expect(cfg.readingPreferences.readingPreference).toBe(ReadingPreference.Reading);
+      expect(cfg.theme.type).toBe(ThemeType.Light);
+    });
+
+    // Verify migration 49 upgrades returning users cleanly to Tajweed V4 + Full-Page + Light
+    const migrated = migrations[49]({
+      quranReaderStyles: { quranFont: QuranFont.MadaniV1 },
+      readingPreferences: { readingPreference: ReadingPreference.Translation },
+      theme: { type: ThemeType.Auto },
+      fundraisingBanner: { isHomepageBannerVisible: true },
+    });
+    expect(migrated.quranReaderStyles.quranFont).toBe(QuranFont.TajweedV4);
+    expect(migrated.readingPreferences.readingPreference).toBe(ReadingPreference.Reading);
+    expect(migrated.theme.type).toBe(ThemeType.Light);
+    expect(migrated.fundraisingBanner.isHomepageBannerVisible).toBe(false);
   });
 });

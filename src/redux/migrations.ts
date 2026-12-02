@@ -4,8 +4,14 @@ import { migrateRecentReadingSessions } from './migration-scripts/migrating-rece
 import { initialSidebarIsVisible } from './slices/QuranReader/sidebarNavigation';
 import { initialState as welcomeMessageInitialState } from './slices/welcomeMessage';
 
+import ThemeType from '@/redux/types/ThemeType';
 import { consolidateWordByWordState, getDefaultWordByWordDisplay } from '@/utils/wordByWord';
-import { MushafLines, QuranFont, WordClickFunctionality } from 'types/QuranReader';
+import {
+  MushafLines,
+  QuranFont,
+  ReadingPreference,
+  WordClickFunctionality,
+} from 'types/QuranReader';
 
 export default {
   3: (state) => ({
@@ -385,6 +391,29 @@ export default {
       // One-time reset after reader donation visibility refactor to recover stale hidden states.
       isQuranReaderBannerVisible: true,
       isQuranReaderFloatingBannerVisible: true,
+    },
+  }),
+  49: (state) => ({
+    ...state,
+    quranReaderStyles: {
+      ...state.quranReaderStyles,
+      quranFont: QuranFont.TajweedV4,
+      mushafLines: MushafLines.FifteenLines,
+      isUsingDefaultFont: true,
+      showTajweedRules: true,
+    },
+    readingPreferences: {
+      ...state.readingPreferences,
+      readingPreference: ReadingPreference.Reading,
+      lastUsedReadingMode: ReadingPreference.Reading,
+    },
+    theme: {
+      type: ThemeType.Light,
+    },
+    fundraisingBanner: {
+      isHomepageBannerVisible: false,
+      isQuranReaderBannerVisible: false,
+      isQuranReaderFloatingBannerVisible: false,
     },
   }),
 };

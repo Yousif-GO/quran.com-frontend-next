@@ -13,7 +13,7 @@ class MyDocument extends Document {
   render = () => (
     <Html dir={getDir(this.props.locale)} lang={this.props.locale}>
       <Head />
-      <body>
+      <body data-theme="light">
         <Main />
         <NextScript />
       </body>

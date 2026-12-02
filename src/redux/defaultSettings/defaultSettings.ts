@@ -63,8 +63,8 @@ const QURAN_READER_STYLES_INITIAL_STATE: QuranReaderStyles = {
   surahInfoFontScale: 3,
   hadithFontScale: 3,
   layersFontScale: 3,
-  quranFont: QuranFont.MadaniV1,
-  mushafLines: MushafLines.SixteenLines,
+  quranFont: QuranFont.TajweedV4,
+  mushafLines: MushafLines.FifteenLines,
   isUsingDefaultFont: true,
   showTajweedRules: true,
 };
@@ -72,7 +72,7 @@ const QURAN_READER_STYLES_INITIAL_STATE: QuranReaderStyles = {
 const DEFAULT_WBW_LOCALE = 'en';
 
 const READING_PREFERENCES_INITIAL_STATE: ReadingPreferences = {
-  readingPreference: ReadingPreference.Translation,
+  readingPreference: ReadingPreference.Reading,
   selectedWordByWordLocale: DEFAULT_WBW_LOCALE,
   isUsingDefaultWordByWordLocale: true,
   wordByWordContentType: [WordByWordType.Translation],
@@ -89,7 +89,7 @@ const READING_PREFERENCES_INITIAL_STATE: ReadingPreferences = {
 };
 
 const THEME_INITIAL_STATE: Theme = {
-  type: ThemeType.Auto,
+  type: ThemeType.Light,
 };
 
 const AUDIO_INITIAL_STATE: AudioState = {
