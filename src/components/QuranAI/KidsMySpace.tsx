@@ -223,8 +223,8 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
             onChange={(e) => setNameDraft(e.target.value)}
             placeholder={isArabic ? 'اسم الطفل...' : 'Child display name...'}
             style={{
-              flex: 1,
-              minWidth: 180,
+              flex: '1 1 160px',
+              minWidth: 0,
               height: 40,
               borderRadius: 12,
               border: '1px solid rgba(14, 116, 144, 0.25)',
@@ -267,7 +267,7 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
               gap: 8,
             }}
           >
@@ -334,8 +334,8 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-            gap: 12,
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
+            gap: '12px 24px',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -738,13 +738,13 @@ const KidsMySpace: React.FC<KidsMySpaceProps> = ({
       </div>
 
       {/* 7. Open-Source, Free & Privacy Links */}
-      <div className={styles.card}>
-        <h3 className={styles.cardTitle}>
+      <div className={styles.cardSurface}>
+        <h3 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 800 }}>
           {isArabic
             ? 'مفتوح المصدر · بدون إعلانات · خاص ١٠٠٪'
             : 'Open Source · Ad-Free · 100% Private'}
         </h3>
-        <p className={styles.cardDesc}>
+        <p style={{ margin: '0 0 12px', fontSize: 12.5, opacity: 0.8, lineHeight: 1.5 }}>
           {isArabic
             ? 'لا إعلانات ولا تتبع ولا رفع لأي تسجيل صوتي. جميع نماذج التسميع تعمل محلياً على جهازك.'
             : 'No ads, no tracking, and zero cloud audio upload. Open-source and free for every learner.'}

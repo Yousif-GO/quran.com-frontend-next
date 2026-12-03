@@ -261,7 +261,12 @@ const KidsTajweedMushafPage: React.FC<KidsTajweedMushafPageProps> = ({
           </button>
         </div>
       ) : (
-        <div className={styles.pageCanvas} translate="no">
+        <div
+          className={classNames(styles.pageCanvas, {
+            [styles.pageCanvasOpening]: isCenteredPage,
+          })}
+          translate="no"
+        >
           {lines.map((line) => (
             <React.Fragment key={`p${pageNumber}-l${line.lineNumber}`}>
               {line.surahHeaderBefore && (
@@ -277,7 +282,8 @@ const KidsTajweedMushafPage: React.FC<KidsTajweedMushafPageProps> = ({
 
               <div
                 className={classNames(styles.mushafLine, {
-                  [styles.mushafLineCentered]: isCenteredPage || line.tokens.length <= 4,
+                  [styles.mushafLineOpeningPage]: isCenteredPage,
+                  [styles.mushafLineCentered]: !isCenteredPage && line.tokens.length <= 4,
                   [styles.mushafLineFallback]: !fontReady,
                 })}
               >

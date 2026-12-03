@@ -135,7 +135,7 @@ const KidsProgressIslands: React.FC<KidsProgressIslandsProps> = ({
       {/* Journey Progress Header */}
       {!show30JuzGrid && (
         <div className={styles.progressSummaryCard}>
-          <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
             <div style={{ fontSize: 17, fontWeight: 800 }}>
               🏝️ {isArabic ? surahPlan.titleAr : surahPlan.titleEn}
             </div>

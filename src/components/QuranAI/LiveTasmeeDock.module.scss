@@ -1,4 +1,5 @@
 .dockWrapper {
+  box-sizing: border-box;
   position: fixed;
   inset-inline: 0;
   inset-block-end: max(14px, env(safe-area-inset-bottom));
@@ -7,6 +8,12 @@
   padding-inline: 12px;
   pointer-events: none;
   z-index: var(--z-index-overlay);
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 }
 
 .dockPill {
@@ -109,6 +116,32 @@
   }
 
   .statusBadge {
-    min-inline-size: 68px;
+    min-inline-size: 64px;
+  }
+}
+
+@media (max-width: 420px) {
+  .dockWrapper {
+    padding-inline: 8px;
+  }
+
+  .dockPill {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+
+  .navBtn {
+    block-size: 32px;
+    min-inline-size: 32px;
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+
+  .statusBadge {
+    min-inline-size: 54px;
+  }
+
+  .statusHint {
+    max-inline-size: 96px;
   }
 }
