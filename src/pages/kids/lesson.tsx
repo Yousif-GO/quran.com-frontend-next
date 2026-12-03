@@ -20,7 +20,10 @@ import {
   getMadaniPageForSurahAyah,
   SURA_FOR_PAGE,
 } from '@/quranai/tajweed/madaniPageIndex';
-import { AUTO_TASMEE_NEXT_DELAY_MS, decidePostGradeTransition } from '@/quranai/teacher/lessonFlow';
+import {
+  decidePostGradeTransition,
+  decideReciteOnlyCompletionTransition,
+} from '@/quranai/teacher/lessonFlow';
 import {
   estimateWordAudioWindow,
   getAyahCountForSurah,
@@ -84,8 +87,13 @@ const KidsLessonPage: NextPage = () => {
   const [sessionStarsEarned, setSessionStarsEarned] = useState(0);
   const [sessionBestBadge, setSessionBestBadge] = useState<SurahBadgeTier>(SurahBadgeTier.NONE);
   const [isAutoTransitionPending, setIsAutoTransitionPending] = useState(false);
+  const [nextSurahAnnouncement, setNextSurahAnnouncement] = useState<{
+    completedSurah: number;
+    nextSurah: number;
+  } | null>(null);
   const [surahCelebration, setSurahCelebration] = useState<{
     surahNameAr: string;
+    surahNum: number;
     accuracy: number;
     tier: SurahBadgeTier;
   } | null>(null);
@@ -95,6 +103,12 @@ const KidsLessonPage: NextPage = () => {
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingAutoPlayRef = useRef<KidsPracticeMode | null>(null);
+  const activeCoordsRef = useRef({ surah: initialSurah, ayah: initialAyah });
+  activeCoordsRef.current = { surah, ayah };
+  const verseSpecRef = useRef<TeacherVerseSpec | null>(null);
+  const activeRunSpecRef = useRef<TeacherVerseSpec | null>(null);
+  const activeRunTurnRef = useRef<TurnSpec | null>(null);
+  const lastSyncedQueryRef = useRef<string | null>(null);
   const startListenAndRepeatRef = useRef<
     (
       specOverride?: TeacherVerseSpec,
@@ -112,9 +126,15 @@ const KidsLessonPage: NextPage = () => {
   const surahScoresRef = useRef<Map<number, number>>(new Map());
   const sessionIdRef = useRef(0);
 
-  // Sync URL query params once router is ready
+  // Sync URL query params only when the route query genuinely changes (never revert in-lesson Ayah advances)
   useEffect(() => {
     if (!router.isReady) return;
+    const queryKey = `${router.query.surah ?? ''}|${router.query.ayah ?? ''}|${
+      router.query.mode ?? ''
+    }`;
+    if (lastSyncedQueryRef.current === queryKey) return;
+    lastSyncedQueryRef.current = queryKey;
+
     const qS = Number(router.query.surah);
     const qA = Number(router.query.ayah);
     if (qS >= 1 && qS <= 114) setSurah(qS);
@@ -132,6 +152,7 @@ const KidsLessonPage: NextPage = () => {
       autoTransitionTimerRef.current = null;
     }
     setIsAutoTransitionPending(false);
+    setNextSurahAnnouncement(null);
   }, []);
 
   const stopAllMedia = useCallback(
@@ -152,6 +173,7 @@ const KidsLessonPage: NextPage = () => {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.onloadedmetadata = null;
+        audioRef.current.onseeked = null;
         audioRef.current.onended = null;
         audioRef.current.onerror = null;
       }
@@ -171,6 +193,13 @@ const KidsLessonPage: NextPage = () => {
   useEffect(() => {
     let cancelled = false;
     stopAllMedia(true);
+    // Clear stale spec immediately so an earlier Ayah's audio can never play for the new Ayah
+    if (verseSpecRef.current?.surah !== surah || verseSpecRef.current?.ayah !== ayah) {
+      verseSpecRef.current = null;
+      setVerseSpec(null);
+    }
+    activeRunSpecRef.current = null;
+    activeRunTurnRef.current = null;
     setStage(ClassroomStage.IDLE);
     setTurnIndex(0);
     setActiveTailTurn(null);
@@ -189,11 +218,12 @@ const KidsLessonPage: NextPage = () => {
       })
       .then((spec) => {
         if (cancelled) return;
+        verseSpecRef.current = spec;
         setVerseSpec(spec);
         setStage(ClassroomStage.IDLE);
         kidsSettingsStore.update({ lastPracticedSurah: surah, lastPracticedAyah: ayah });
 
-        // If auto-play was queued by passing the previous Ayah, launch the new Ayah immediately!
+        // If auto-play was queued by passing the previous Ayah/Surah, launch the new Ayah immediately
         const queuedMode = pendingAutoPlayRef.current;
         if (queuedMode && spec) {
           pendingAutoPlayRef.current = null;
@@ -229,32 +259,80 @@ const KidsLessonPage: NextPage = () => {
         audio.playbackRate = playbackRate;
         audioRef.current = audio;
 
+        const playRunId = sessionIdRef.current;
+        let settled = false;
+
+        const cleanupListeners = () => {
+          audio.onloadedmetadata = null;
+          audio.onseeked = null;
+          audio.onended = null;
+          audio.onerror = null;
+        };
+
         const finish = () => {
+          if (settled) return;
+          settled = true;
           if (audioTimerRef.current) {
             clearTimeout(audioTimerRef.current);
             audioTimerRef.current = null;
           }
           audio.pause();
-          audio.onloadedmetadata = null;
-          audio.onended = null;
-          audio.onerror = null;
+          cleanupListeners();
           resolve();
         };
 
-        const beginPlayback = () => {
-          const duration = Number.isFinite(audio.duration) ? audio.duration : endSec || 30;
-          const safeStart = Math.max(0, Math.min(startSec, Math.max(0, duration - 0.1)));
-          const safeEnd = endSec > safeStart ? Math.min(endSec, duration) : duration;
-          audio.currentTime = safeStart;
+        const startPlayingAtRange = (safeStart: number, safeEnd: number) => {
+          if (settled || sessionIdRef.current !== playRunId) {
+            finish();
+            return;
+          }
           const ms = Math.max(450, ((safeEnd - safeStart) / playbackRate) * 1000 + 80);
-          audio.play().catch(reject);
+          audio.play().catch((err) => {
+            if (settled) return;
+            settled = true;
+            cleanupListeners();
+            reject(err);
+          });
           audioTimerRef.current = setTimeout(finish, ms);
         };
 
-        audio.onended = finish;
-        audio.onerror = () => reject(new Error('Could not stream teacher audio from EveryAyah.'));
+        const beginPlayback = () => {
+          if (settled || sessionIdRef.current !== playRunId) {
+            finish();
+            return;
+          }
+          audio.onloadedmetadata = null;
+          const duration = Number.isFinite(audio.duration) ? audio.duration : endSec || 30;
+          const safeStart = Math.max(0, Math.min(startSec, Math.max(0, duration - 0.1)));
+          const safeEnd = endSec > safeStart ? Math.min(endSec, duration) : duration;
 
-        if (audio.src === audioUrl && audio.readyState >= 1) {
+          if (Math.abs(audio.currentTime - safeStart) > 0.06) {
+            let seekStarted = false;
+            const launchAfterSeek = () => {
+              if (seekStarted) return;
+              seekStarted = true;
+              audio.onseeked = null;
+              startPlayingAtRange(safeStart, safeEnd);
+            };
+            audio.onseeked = launchAfterSeek;
+            audio.currentTime = safeStart;
+            setTimeout(launchAfterSeek, 180);
+          } else {
+            audio.currentTime = safeStart;
+            startPlayingAtRange(safeStart, safeEnd);
+          }
+        };
+
+        audio.onended = finish;
+        audio.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanupListeners();
+          reject(new Error('Could not stream teacher audio from EveryAyah.'));
+        };
+
+        const isSameSrc = audio.src === audioUrl;
+        if (isSameSrc && audio.readyState >= 1) {
           beginPlayback();
         } else {
           audio.onloadedmetadata = beginPlayback;
@@ -267,7 +345,14 @@ const KidsLessonPage: NextPage = () => {
 
   const handleSlowMoWordTap = useCallback(
     async (wordIdxInTurn: number) => {
-      if (!verseSpec || !currentTurn) return;
+      const spec = verseSpecRef.current || verseSpec;
+      if (!spec || !currentTurn) return;
+      if (
+        spec.surah !== activeCoordsRef.current.surah ||
+        spec.ayah !== activeCoordsRef.current.ayah
+      ) {
+        return;
+      }
       if (stage === ClassroomStage.CHILD_RECITING || stage === ClassroomStage.TASMEE_STREAMING) {
         return;
       }
@@ -275,7 +360,7 @@ const KidsLessonPage: NextPage = () => {
       clearAutoTransition();
       const { startSec, endSec } = estimateWordAudioWindow(currentTurn, wordIdxInTurn);
       try {
-        await playAudioSegment(verseSpec.audioUrl, startSec, endSec, 0.75);
+        await playAudioSegment(spec.audioUrl, startSec, endSec, 0.75);
       } catch {
         // ignore playback errors on tap
       }
@@ -284,35 +369,43 @@ const KidsLessonPage: NextPage = () => {
   );
 
   const finalizeSurahBadge = useCallback(
-    (finalAyahScore: number) => {
+    (finalAyahScore: number, completedSurahOverride?: number) => {
+      const targetSurah = completedSurahOverride ?? activeCoordsRef.current.surah;
       const allScores = Array.from(surahScoresRef.current.values());
       const avgSurahScore = allScores.length
         ? Math.round(allScores.reduce((a, b) => a + b, 0) / allScores.length)
         : Math.round(finalAyahScore);
-      const award = rewardsStore.recordSurahCompletion(surah, avgSurahScore, getSurahNameAr(surah));
+      const award = rewardsStore.recordSurahCompletion(
+        targetSurah,
+        avgSurahScore,
+        getSurahNameAr(targetSurah),
+      );
       if (award.badge.tier !== SurahBadgeTier.NONE) {
         setSessionBestBadge(award.badge.tier);
       }
       return { avgSurahScore, tier: award.badge.tier };
     },
-    [surah],
+    [],
   );
 
   const finalizeAndGradeChildTurn = useCallback(
-    async (turnToGrade: TurnSpec, runId: number) => {
+    async (specToGrade: TeacherVerseSpec, turnToGrade: TurnSpec, runId: number) => {
       if (sessionIdRef.current !== runId) return;
       const recordedPcm = recorderRef.current ? recorderRef.current.stop() : new Float32Array(0);
       recorderRef.current = null;
       setVoiceEnergy(0);
       setStage(ClassroomStage.SCORING);
 
+      const gradedSurah = specToGrade.surah;
+      const gradedAyah = specToGrade.ayah;
+
       try {
         const threshold = DIFFICULTY_THRESHOLDS[settings.difficultyLevel];
         const outcome = await quranAsrClient.gradeFullUtterance(
           {
             pcmFloat32: recordedPcm,
-            surah,
-            ayah,
+            surah: gradedSurah,
+            ayah: gradedAyah,
             turn: turnToGrade,
             passThresholdPercent: threshold.passPercent,
             minWordAccuracy: threshold.minWordAccuracy,
@@ -327,15 +420,19 @@ const KidsLessonPage: NextPage = () => {
         setLastOutcome(outcome);
         surahAnalysisStore.recordEvaluation(outcome.evaluation, outcome.evaluation.passed);
 
-        const totalTurns = verseSpec?.turns?.length || 1;
-        const maxAyah = getAyahCountForSurah(surah);
+        const totalTurns = specToGrade.turns?.length || 1;
+        const gradedTurnIdx = Math.max(
+          0,
+          Math.min(totalTurns - 1, turnToGrade.turnIndex ?? turnIndex),
+        );
+        const maxAyahForSurah = getAyahCountForSurah(gradedSurah);
         const transition = decidePostGradeTransition({
           outcome,
           turnGraded: turnToGrade,
-          turnIndex,
+          turnIndex: gradedTurnIdx,
           totalTurns,
-          ayah,
-          maxAyah,
+          ayah: gradedAyah,
+          maxAyah: maxAyahForSurah,
           ayahRepeatDone,
           ayahRepeatTarget: settings.ayahRepeatTarget,
           surahRepeatDone,
@@ -347,17 +444,25 @@ const KidsLessonPage: NextPage = () => {
         if (outcome.evaluation.passed) {
           setStage(ClassroomStage.TURN_PASSED);
           setRevealedCount(turnToGrade.uthmaniWords.length);
-          const addedStars = rewardsStore.recordAyahStars(surah, ayah, outcome.starsEarned);
+          const addedStars = rewardsStore.recordAyahStars(
+            gradedSurah,
+            gradedAyah,
+            outcome.starsEarned,
+          );
           if (addedStars > 0) setSessionStarsEarned((prev) => prev + addedStars);
           setActiveTailTurn(null);
-          if (turnIndex + 1 >= totalTurns) {
-            surahScoresRef.current.set(ayah, outcome.evaluation.scorePercent);
+          if (gradedTurnIdx + 1 >= totalTurns) {
+            surahScoresRef.current.set(gradedAyah, outcome.evaluation.scorePercent);
           }
 
           if (transition.kind === 'SURAH_COMPLETED') {
-            const { avgSurahScore, tier } = finalizeSurahBadge(outcome.evaluation.scorePercent);
+            const { avgSurahScore, tier } = finalizeSurahBadge(
+              outcome.evaluation.scorePercent,
+              gradedSurah,
+            );
             setSurahCelebration({
-              surahNameAr: getSurahNameAr(surah),
+              surahNameAr: getSurahNameAr(gradedSurah),
+              surahNum: gradedSurah,
               accuracy: avgSurahScore,
               tier,
             });
@@ -373,29 +478,29 @@ const KidsLessonPage: NextPage = () => {
             setIsAutoTransitionPending(false);
             if (sessionIdRef.current !== runId) return;
 
-            if (transition.kind === 'NEXT_TURN' && verseSpec) {
-              const nextTurn = verseSpec.turns[transition.nextTurnIndex];
+            if (transition.kind === 'NEXT_TURN') {
+              const nextTurn = specToGrade.turns[transition.nextTurnIndex];
               setTurnIndex(transition.nextTurnIndex);
               if (nextTurn) {
-                startListenAndRepeatRef.current(verseSpec, nextTurn, false);
+                startListenAndRepeatRef.current(specToGrade, nextTurn, false);
               }
-            } else if (transition.kind === 'REPEAT_AYAH' && verseSpec) {
+            } else if (transition.kind === 'REPEAT_AYAH') {
               setAyahRepeatDone(transition.nextAyahRepeatDone);
               setTurnIndex(0);
-              if (verseSpec.turns[0]) {
-                startListenAndRepeatRef.current(verseSpec, verseSpec.turns[0], false);
+              if (specToGrade.turns[0]) {
+                startListenAndRepeatRef.current(specToGrade, specToGrade.turns[0], false);
               }
             } else if (transition.kind === 'NEXT_AYAH') {
               setAyahRepeatDone(0);
               pendingAutoPlayRef.current = KidsPracticeMode.LISTEN_AND_REPEAT;
               setAyah(transition.nextAyah);
             } else if (transition.kind === 'REPEAT_SURAH') {
-              finalizeSurahBadge(outcome.evaluation.scorePercent);
+              finalizeSurahBadge(outcome.evaluation.scorePercent, gradedSurah);
               setSurahRepeatDone(transition.nextSurahRepeatDone);
               setAyahRepeatDone(0);
-              if (ayah === 1 && verseSpec?.turns?.[0]) {
+              if (gradedAyah === 1 && specToGrade.turns?.[0]) {
                 setTurnIndex(0);
-                startListenAndRepeatRef.current(verseSpec, verseSpec.turns[0], false);
+                startListenAndRepeatRef.current(specToGrade, specToGrade.turns[0], false);
               } else {
                 pendingAutoPlayRef.current = KidsPracticeMode.LISTEN_AND_REPEAT;
                 setAyah(1);
@@ -407,13 +512,13 @@ const KidsLessonPage: NextPage = () => {
           setActiveTailTurn(transition.isMistakeTailRetry ? transition.retryTurn : null);
           setIsAutoTransitionPending(true);
 
-          // Automatically replay Sheikh & retry turn after learner sees score / missed word
+          // Automatically replay Sheikh on THIS EXACT Ayah (specToGrade) & retry turn
           autoTransitionTimerRef.current = setTimeout(() => {
             autoTransitionTimerRef.current = null;
             setIsAutoTransitionPending(false);
-            if (sessionIdRef.current !== runId || !verseSpec) return;
+            if (sessionIdRef.current !== runId) return;
             startListenAndRepeatRef.current(
-              verseSpec,
+              specToGrade,
               transition.retryTurn,
               transition.isMistakeTailRetry,
             );
@@ -425,8 +530,6 @@ const KidsLessonPage: NextPage = () => {
       }
     },
     [
-      surah,
-      ayah,
       ayahRepeatDone,
       surahRepeatDone,
       settings.difficultyLevel,
@@ -434,7 +537,6 @@ const KidsLessonPage: NextPage = () => {
       settings.repeatFromFirstMistakeOnly,
       settings.ayahRepeatTarget,
       settings.surahRepeatTarget,
-      verseSpec,
       turnIndex,
       finalizeSurahBadge,
     ],
@@ -442,8 +544,10 @@ const KidsLessonPage: NextPage = () => {
 
   // Stage 3: Child's Listening & Live Streaming Reveal Turn (Mode A)
   const startChildRecitationStage = useCallback(
-    async (turnToRecite: TurnSpec, runId: number) => {
+    async (specToRecite: TeacherVerseSpec, turnToRecite: TurnSpec, runId: number) => {
       if (sessionIdRef.current !== runId) return;
+      activeRunSpecRef.current = specToRecite;
+      activeRunTurnRef.current = turnToRecite;
       setStage(ClassroomStage.CHILD_RECITING);
       setRevealedCount(0);
       revealedRef.current = 0;
@@ -451,8 +555,8 @@ const KidsLessonPage: NextPage = () => {
 
       await quranAsrClient.resetStream();
       const specForStream: AyahRevealSpec = {
-        surah,
-        ayah,
+        surah: specToRecite.surah,
+        ayah: specToRecite.ayah,
         uthmaniWords: turnToRecite.uthmaniWords,
         normalizedWords: turnToRecite.normalizedWords,
         qariOnnxWords: turnToRecite.qariOnnxWords,
@@ -477,7 +581,7 @@ const KidsLessonPage: NextPage = () => {
             }
           } else if (hasSpokenRef.current && !silenceTimerRef.current) {
             silenceTimerRef.current = setTimeout(() => {
-              finalizeAndGradeChildTurn(turnToRecite, runId);
+              finalizeAndGradeChildTurn(specToRecite, turnToRecite, runId);
             }, 1750);
           }
         },
@@ -493,7 +597,7 @@ const KidsLessonPage: NextPage = () => {
               if (nextCount >= turnToRecite.uthmaniWords.length) {
                 if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
                 silenceTimerRef.current = setTimeout(() => {
-                  finalizeAndGradeChildTurn(turnToRecite, runId);
+                  finalizeAndGradeChildTurn(specToRecite, turnToRecite, runId);
                 }, 600);
               }
             }
@@ -503,7 +607,7 @@ const KidsLessonPage: NextPage = () => {
         },
       });
     },
-    [surah, ayah, finalizeAndGradeChildTurn],
+    [finalizeAndGradeChildTurn],
   );
 
   // Mode A: Full Listen & Repeat Loop (Stage 1 Sheikh -> Stage 2 Kids -> Stage 3 Child -> Stage 4 Grade)
@@ -513,15 +617,49 @@ const KidsLessonPage: NextPage = () => {
       turnOverride?: TurnSpec,
       isMistakeRetryOverride?: boolean,
     ) => {
-      const targetSpec = specOverride || verseSpec;
-      const targetTurn = turnOverride || currentTurn;
-      if (!targetSpec || !targetTurn) return;
       stopAllMedia();
       const runId = sessionIdRef.current;
       setErrorMsg(null);
       setLastOutcome(null);
 
       try {
+        const { surah: expectedSurah, ayah: expectedAyah } = activeCoordsRef.current;
+        const candidateSpec = specOverride || verseSpecRef.current || verseSpec;
+        let targetSpec: TeacherVerseSpec | null =
+          candidateSpec &&
+          candidateSpec.surah === expectedSurah &&
+          candidateSpec.ayah === expectedAyah
+            ? candidateSpec
+            : null;
+
+        if (!targetSpec) {
+          targetSpec = await teacherRepository.getVerse(
+            settings.selectedTeacherQari,
+            expectedSurah,
+            expectedAyah,
+            (p) => {
+              if (sessionIdRef.current === runId) {
+                setStage(ClassroomStage.DOWNLOADING_MODELS);
+                setDownloadPercent(p.overallPercent);
+                setDownloadLabel(p.label);
+              }
+            },
+          );
+          if (sessionIdRef.current !== runId || !targetSpec) return;
+          verseSpecRef.current = targetSpec;
+          setVerseSpec(targetSpec);
+        }
+
+        const targetTurn =
+          turnOverride ||
+          (activeTailTurn && targetSpec.turns.some((t) => t.turnIndex === activeTailTurn.turnIndex)
+            ? activeTailTurn
+            : targetSpec.turns[turnIndex] || targetSpec.turns[0]);
+        if (!targetTurn) return;
+
+        activeRunSpecRef.current = targetSpec;
+        activeRunTurnRef.current = targetTurn;
+
         setStage(ClassroomStage.DOWNLOADING_MODELS);
         await quranAsrClient.ensureStreamingReady((p) => {
           setDownloadPercent(p.overallPercent);
@@ -564,7 +702,7 @@ const KidsLessonPage: NextPage = () => {
         }
 
         // Stage 3: Child's Turn (words masked -> glowing mic + live streaming reveal -> Stage 4 batch grade)
-        await startChildRecitationStage(targetTurn, runId);
+        await startChildRecitationStage(targetSpec, targetTurn, runId);
       } catch (err: any) {
         stopAllMedia();
         setErrorMsg(err?.message || 'Lesson playback or microphone failed.');
@@ -573,7 +711,7 @@ const KidsLessonPage: NextPage = () => {
     },
     [
       verseSpec,
-      currentTurn,
+      turnIndex,
       stopAllMedia,
       playAudioSegment,
       settings.selectedTeacherQari,
@@ -582,28 +720,53 @@ const KidsLessonPage: NextPage = () => {
     ],
   );
 
-  // Mode B: Recite & Reveal (Streaming Tasmee' — No Scoring Penalty)
+  // Mode B: Recite & Reveal (Streaming Tasmee' — Auto-advances across Ayahs AND Surahs)
   const startReciteAndReveal = useCallback(
     async (specOverride?: TeacherVerseSpec) => {
-      const targetSpec = specOverride || verseSpec;
-      if (!targetSpec) return;
       stopAllMedia();
       const runId = sessionIdRef.current;
       setErrorMsg(null);
       setLastOutcome(null);
 
-      const allWords = targetSpec.turns.flatMap((t) => t.uthmaniWords);
-      const allNorm = targetSpec.turns.flatMap((t) => t.normalizedWords);
-      const allQari = targetSpec.turns.flatMap((t) => t.qariOnnxWords);
-      const spec: AyahRevealSpec = {
-        surah: targetSpec.surah,
-        ayah: targetSpec.ayah,
-        uthmaniWords: allWords,
-        normalizedWords: allNorm,
-        qariOnnxWords: allQari,
-      };
-
       try {
+        const { surah: expectedSurah, ayah: expectedAyah } = activeCoordsRef.current;
+        const candidateSpec = specOverride || verseSpecRef.current || verseSpec;
+        let targetSpec: TeacherVerseSpec | null =
+          candidateSpec &&
+          candidateSpec.surah === expectedSurah &&
+          candidateSpec.ayah === expectedAyah
+            ? candidateSpec
+            : null;
+
+        if (!targetSpec) {
+          targetSpec = await teacherRepository.getVerse(
+            settings.selectedTeacherQari,
+            expectedSurah,
+            expectedAyah,
+            (p) => {
+              if (sessionIdRef.current === runId) {
+                setStage(ClassroomStage.DOWNLOADING_MODELS);
+                setDownloadPercent(p.overallPercent);
+                setDownloadLabel(p.label);
+              }
+            },
+          );
+          if (sessionIdRef.current !== runId || !targetSpec) return;
+          verseSpecRef.current = targetSpec;
+          setVerseSpec(targetSpec);
+        }
+
+        const allWords = targetSpec.turns.flatMap((t) => t.uthmaniWords);
+        const allNorm = targetSpec.turns.flatMap((t) => t.normalizedWords);
+        const allQari = targetSpec.turns.flatMap((t) => t.qariOnnxWords);
+        const spec: AyahRevealSpec = {
+          surah: targetSpec.surah,
+          ayah: targetSpec.ayah,
+          uthmaniWords: allWords,
+          normalizedWords: allNorm,
+          qariOnnxWords: allQari,
+        };
+
         setStage(ClassroomStage.DOWNLOADING_MODELS);
         await quranAsrClient.ensureStreamingReady((p) => {
           setDownloadPercent(p.overallPercent);
@@ -639,10 +802,19 @@ const KidsLessonPage: NextPage = () => {
                 if (nextCount >= allWords.length) {
                   const added = rewardsStore.recordAyahStars(targetSpec.surah, targetSpec.ayah, 2);
                   if (added > 0) setSessionStarsEarned((prev) => prev + added);
+                  surahScoresRef.current.set(targetSpec.ayah, 100);
                   stopAllMedia();
                   setStage(ClassroomStage.TURN_PASSED);
+
                   const maxA = getAyahCountForSurah(targetSpec.surah);
-                  if (settings.autoNextEnabled && targetSpec.ayah < maxA) {
+                  const transition = decideReciteOnlyCompletionTransition({
+                    surah: targetSpec.surah,
+                    ayah: targetSpec.ayah,
+                    maxAyah: maxA,
+                    autoNextEnabled: settings.autoNextEnabled,
+                  });
+
+                  if (transition.kind === 'NEXT_AYAH') {
                     const passRunId = sessionIdRef.current;
                     setIsAutoTransitionPending(true);
                     autoTransitionTimerRef.current = setTimeout(() => {
@@ -650,8 +822,39 @@ const KidsLessonPage: NextPage = () => {
                       setIsAutoTransitionPending(false);
                       if (sessionIdRef.current !== passRunId) return;
                       pendingAutoPlayRef.current = KidsPracticeMode.RECITE_AND_REVEAL;
-                      setAyah(targetSpec.ayah + 1);
-                    }, AUTO_TASMEE_NEXT_DELAY_MS);
+                      setAyah(transition.nextAyah);
+                    }, transition.delayMs);
+                  } else if (transition.kind === 'NEXT_SURAH') {
+                    finalizeSurahBadge(100, transition.completedSurah);
+                    const passRunId = sessionIdRef.current;
+                    setIsAutoTransitionPending(true);
+                    setNextSurahAnnouncement({
+                      completedSurah: transition.completedSurah,
+                      nextSurah: transition.nextSurah,
+                    });
+                    autoTransitionTimerRef.current = setTimeout(() => {
+                      autoTransitionTimerRef.current = null;
+                      setIsAutoTransitionPending(false);
+                      setNextSurahAnnouncement(null);
+                      if (sessionIdRef.current !== passRunId) return;
+                      surahScoresRef.current.clear();
+                      setAyahRepeatDone(0);
+                      setSurahRepeatDone(0);
+                      pendingAutoPlayRef.current = KidsPracticeMode.RECITE_AND_REVEAL;
+                      setSurah(transition.nextSurah);
+                      setAyah(1);
+                    }, transition.delayMs);
+                  } else if (transition.kind === 'QURAN_COMPLETED') {
+                    const { avgSurahScore, tier } = finalizeSurahBadge(
+                      100,
+                      transition.completedSurah,
+                    );
+                    setSurahCelebration({
+                      surahNameAr: getSurahNameAr(transition.completedSurah),
+                      surahNum: transition.completedSurah,
+                      accuracy: avgSurahScore,
+                      tier,
+                    });
                   }
                 }
               }
@@ -666,7 +869,13 @@ const KidsLessonPage: NextPage = () => {
         setStage(ClassroomStage.IDLE);
       }
     },
-    [verseSpec, stopAllMedia, settings.autoNextEnabled],
+    [
+      verseSpec,
+      stopAllMedia,
+      settings.autoNextEnabled,
+      settings.selectedTeacherQari,
+      finalizeSurahBadge,
+    ],
   );
 
   // Keep imperative refs synced so scheduled auto-play & auto-retry never invoke stale closures
@@ -685,9 +894,28 @@ const KidsLessonPage: NextPage = () => {
     router.push('/');
   };
 
+  const handleContinueToNextSurah = (completedSurahNum: number) => {
+    if (completedSurahNum >= 114) {
+      handleBackToIslands();
+      return;
+    }
+    stopAllMedia();
+    setSurahCelebration(null);
+    surahScoresRef.current.clear();
+    setAyahRepeatDone(0);
+    setSurahRepeatDone(0);
+    pendingAutoPlayRef.current = practiceMode;
+    setSurah(completedSurahNum + 1);
+    setAyah(1);
+  };
+
   const handleMicOrbClick = () => {
-    if (stage === ClassroomStage.CHILD_RECITING && currentTurn) {
-      finalizeAndGradeChildTurn(currentTurn, sessionIdRef.current);
+    if (stage === ClassroomStage.CHILD_RECITING) {
+      const specToGrade = activeRunSpecRef.current || verseSpecRef.current || verseSpec;
+      const turnToGrade = activeRunTurnRef.current || currentTurn;
+      if (specToGrade && turnToGrade) {
+        finalizeAndGradeChildTurn(specToGrade, turnToGrade, sessionIdRef.current);
+      }
       return;
     }
     if (stage === ClassroomStage.TASMEE_STREAMING) {
@@ -759,18 +987,29 @@ const KidsLessonPage: NextPage = () => {
       ? 'فحص الرسم والمخارج والتشكيل'
       : 'Checking Rasm, Makharij & Tashkeel locally';
   } else if (stage === ClassroomStage.TURN_PASSED) {
-    stageHeading = isAutoTransitionPending
-      ? isArabic
-        ? '🌟 أحسنت! جاري تشغيل الآية التالية تلقائياً...'
-        : '🌟 MashaAllah! Auto-playing next Ayah...'
-      : isArabic
-      ? '🌟 أحسنت! تلاوة متقنة'
-      : '🌟 MashaAllah! Turn Passed';
-    stageSub = lastOutcome
-      ? `${lastOutcome.evaluation.scorePercent}% · ${'⭐'.repeat(lastOutcome.starsEarned)}`
-      : isArabic
-      ? 'تم إتقان الآية'
-      : 'Ayah completed!';
+    if (nextSurahAnnouncement) {
+      stageHeading = isArabic
+        ? `🌟 أتممت سورة ${getSurahNameAr(
+            nextSurahAnnouncement.completedSurah,
+          )}! جاري الانتقال إلى سورة ${getSurahNameAr(nextSurahAnnouncement.nextSurah)}...`
+        : `🌟 Completed ${getSurahNameEn(
+            nextSurahAnnouncement.completedSurah,
+          )}! Moving to ${getSurahNameEn(nextSurahAnnouncement.nextSurah)}...`;
+      stageSub = isArabic ? 'استعد للآية الأولى من السورة التالية' : 'Starting Ayah 1 next';
+    } else {
+      stageHeading = isAutoTransitionPending
+        ? isArabic
+          ? '🌟 أحسنت! جاري تشغيل الآية التالية تلقائياً...'
+          : '🌟 MashaAllah! Auto-playing next Ayah...'
+        : isArabic
+        ? '🌟 أحسنت! تلاوة متقنة'
+        : '🌟 MashaAllah! Turn Passed';
+      stageSub = lastOutcome
+        ? `${lastOutcome.evaluation.scorePercent}% · ${'⭐'.repeat(lastOutcome.starsEarned)}`
+        : isArabic
+        ? 'تم إتقان الآية'
+        : 'Ayah completed!';
+    }
   } else if (stage === ClassroomStage.TURN_RETRY) {
     stageHeading = isAutoTransitionPending
       ? isArabic
@@ -1102,7 +1341,16 @@ const KidsLessonPage: NextPage = () => {
               className={styles.actionPillBtn}
               onClick={() => {
                 stopAllMedia();
-                if (ayah > 1) setAyah((prev) => prev - 1);
+                const prev = teacherRepository.getPrevAyahCoords(surah, ayah);
+                if (prev) {
+                  if (prev.surah !== surah) {
+                    surahScoresRef.current.clear();
+                    setAyahRepeatDone(0);
+                    setSurahRepeatDone(0);
+                  }
+                  setSurah(prev.surah);
+                  setAyah(prev.ayah);
+                }
               }}
               aria-label={isArabic ? 'الآية السابقة' : 'Previous Ayah'}
             >
@@ -1156,7 +1404,14 @@ const KidsLessonPage: NextPage = () => {
                 <button
                   type="button"
                   className={classNames(styles.actionPillBtn, styles.actionPillPrimary)}
-                  onClick={() => finalizeAndGradeChildTurn(currentTurn, sessionIdRef.current)}
+                  onClick={() => {
+                    const specToGrade =
+                      activeRunSpecRef.current || verseSpecRef.current || verseSpec;
+                    const turnToGrade = activeRunTurnRef.current || currentTurn;
+                    if (specToGrade && turnToGrade) {
+                      finalizeAndGradeChildTurn(specToGrade, turnToGrade, sessionIdRef.current);
+                    }
+                  }}
                 >
                   ✓ {isArabic ? 'قيّم الآن' : 'Grade Now'}
                 </button>
@@ -1167,7 +1422,16 @@ const KidsLessonPage: NextPage = () => {
               className={styles.actionPillBtn}
               onClick={() => {
                 stopAllMedia();
-                if (ayah < maxAyah) setAyah((prev) => prev + 1);
+                const next = teacherRepository.getNextAyahCoords(surah, ayah);
+                if (next) {
+                  if (next.surah !== surah) {
+                    surahScoresRef.current.clear();
+                    setAyahRepeatDone(0);
+                    setSurahRepeatDone(0);
+                  }
+                  setSurah(next.surah);
+                  setAyah(next.ayah);
+                }
               }}
               aria-label={isArabic ? 'الآية التالية' : 'Next Ayah'}
             >
@@ -1186,7 +1450,7 @@ const KidsLessonPage: NextPage = () => {
               <h2 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800 }}>
                 {isArabic
                   ? `ما شاء الله! أتممت سورة ${surahCelebration.surahNameAr}`
-                  : `MashaAllah! Completed ${getSurahNameEn(surah)}`}
+                  : `MashaAllah! Completed ${getSurahNameEn(surahCelebration.surahNum)}`}
               </h2>
               <p style={{ fontSize: 14.5, opacity: 0.85, margin: '0 0 18px' }}>
                 {isArabic
@@ -1197,14 +1461,31 @@ const KidsLessonPage: NextPage = () => {
                       SURAH_BADGE_META[surahCelebration.tier].titleEn
                     }`}
               </p>
-              <button
-                type="button"
-                className={classNames(styles.actionPillBtn, styles.actionPillPrimary)}
-                style={{ width: '100%', justifyContent: 'center', height: 44, fontSize: 15 }}
-                onClick={handleBackToIslands}
-              >
-                ⛵ {isArabic ? 'الإبحار للعودة إلى الجزر' : 'Sail Back to Progress Islands'}
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {surahCelebration.surahNum < 114 && (
+                  <button
+                    type="button"
+                    className={classNames(styles.actionPillBtn, styles.actionPillPrimary)}
+                    style={{ width: '100%', justifyContent: 'center', height: 44, fontSize: 15 }}
+                    onClick={() => handleContinueToNextSurah(surahCelebration.surahNum)}
+                  >
+                    ▶{' '}
+                    {isArabic
+                      ? `السورة التالية: سورة ${getSurahNameAr(surahCelebration.surahNum + 1)}`
+                      : `Next Surah: ${getSurahNameEn(surahCelebration.surahNum + 1)}`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={classNames(styles.actionPillBtn, {
+                    [styles.actionPillPrimary]: surahCelebration.surahNum >= 114,
+                  })}
+                  style={{ width: '100%', justifyContent: 'center', height: 44, fontSize: 15 }}
+                  onClick={handleBackToIslands}
+                >
+                  ⛵ {isArabic ? 'الإبحار للعودة إلى الجزر' : 'Sail Back to Progress Islands'}
+                </button>
+              </div>
             </div>
           </div>
         )}

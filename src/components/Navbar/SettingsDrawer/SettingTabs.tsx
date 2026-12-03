@@ -3,6 +3,7 @@ import React from 'react';
 
 import * as Tabs from '@radix-ui/react-tabs';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import useTranslation from 'next-translate/useTranslation';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -13,6 +14,7 @@ import VersePreview from './VersePreview';
 import WordByWordSection from './WordByWordSection';
 
 import CrescentIslandIcon from '@/components/QuranAI/CrescentIslandIcon';
+import { detectVisibleVerseInDom, parseVerseKeyCoords } from '@/quranai/teacher/tasmeeNavigation';
 import { setIsSettingsDrawerOpen, SettingsTab } from '@/redux/slices/navbar';
 import {
   openTasmeeReady,
@@ -30,19 +32,23 @@ type SettingTabsProps = {
 const SettingTabs = ({ activeTab = SettingsTab.Arabic, onTabChange }: SettingTabsProps) => {
   const { t, lang } = useTranslation('common');
   const isArabic = lang.startsWith('ar');
+  const router = useRouter();
   const dispatch = useDispatch();
   const memorization = useSelector(selectMemorization);
   const lastRead = useSelector(selectLastReadVerseKey);
 
-  const parsedCoords = (() => {
-    const vk = lastRead?.verseKey || '1:1';
-    const [s, a] = vk.split(':').map(Number);
-    return { surah: s || 1, ayah: a || 1 };
-  })();
-
   const handleOpenLiveRecitation = () => {
+    const domVisible = detectVisibleVerseInDom();
+    const fallback = parseVerseKeyCoords(lastRead?.verseKey) || { surah: 1, ayah: 1 };
+    const target = domVisible || fallback;
     dispatch(setIsSettingsDrawerOpen(false));
-    dispatch(openTasmeeReady(parsedCoords));
+    dispatch(openTasmeeReady(target));
+    // If settings drawer was opened outside QuranReader (e.g. /quran home), navigate directly to the Surah
+    if (!domVisible) {
+      const targetUrl =
+        target.ayah > 1 ? `/${target.surah}?startingVerse=${target.ayah}` : `/${target.surah}`;
+      router.push(targetUrl).catch(() => undefined);
+    }
   };
 
   const handleOpenMemorizationOptions = () => {

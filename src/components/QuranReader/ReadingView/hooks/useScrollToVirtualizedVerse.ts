@@ -9,6 +9,7 @@ import { getStartingVerseTarget, type StartingVerseTarget } from './startingVers
 import useFetchVersePageNumber from './useFetchVersePageNumber';
 
 import useAudioNavigationScroll from '@/hooks/useAudioNavigationScroll';
+import { QURANAI_SCROLL_TO_VERSE_EVENT } from '@/quranai/teacher/tasmeeNavigation';
 import { selectNavbar } from '@/redux/slices/navbar';
 import { selectPinnedVerses } from '@/redux/slices/QuranReader/pinnedVerses';
 import QuranReaderStyles from '@/redux/types/QuranReaderStyles';
@@ -167,6 +168,29 @@ const useScrollToVirtualizedReadingView = (
 
   // Subscribe to NEXT_AYAH and PREV_AYAH events to keep audio navigation behavior unchanged.
   useAudioNavigationScroll(quranReaderDataType, onAudioNavigationScroll, chapterIdFromLoadedVerses);
+
+  // Allow Normal-Mode Live Recitation (Tasmee') to scroll virtualized Mushaf pages to the active Ayah
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleTasmeeScroll = (event: Event) => {
+      const { detail } = event as CustomEvent<{ surah?: number; ayah?: number }>;
+      if (!detail?.surah || !detail?.ayah) return;
+      const targetChapterId = String(detail.surah);
+      scrollToVerse(
+        {
+          chapterId: targetChapterId,
+          verseNumber: detail.ayah,
+          verseKey: makeVerseKey(targetChapterId, detail.ayah),
+          isChapterNumericFormat: quranReaderDataType === QuranReaderDataType.Chapter,
+        },
+        false,
+      );
+    };
+    window.addEventListener(QURANAI_SCROLL_TO_VERSE_EVENT, handleTasmeeScroll);
+    return () => {
+      window.removeEventListener(QURANAI_SCROLL_TO_VERSE_EVENT, handleTasmeeScroll);
+    };
+  }, [quranReaderDataType, scrollToVerse]);
 };
 
 export default useScrollToVirtualizedReadingView;

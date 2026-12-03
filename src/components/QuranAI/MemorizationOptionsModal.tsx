@@ -14,6 +14,7 @@ import {
   getTajweedCacheStats,
   TajweedCacheStats,
 } from '@/quranai/tajweed/tajweedPageStore';
+import { detectVisibleVerseInDom } from '@/quranai/teacher/tasmeeNavigation';
 import {
   getAyahCountForSurah,
   getSurahNameAr,
@@ -30,6 +31,7 @@ import {
   setMemorizationOptionsOpen,
   setRevealMode,
   setWordWindowSize,
+  updateTasmeeState,
 } from '@/redux/slices/QuranReader/memorization';
 
 interface MemorizationOptionsModalProps {
@@ -70,10 +72,13 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
 
   useEffect(() => {
     if (!mem.isOptionsModalOpen) return;
+    const clampedStart = Math.max(1, Math.min(maxAyah, currentAyah));
+    setRangeStartAyah(clampedStart);
+    setRangeEndAyah(Math.min(maxAyah, clampedStart + 4));
     getTajweedCacheStats()
       .then(setTajweedStats)
       .catch(() => undefined);
-  }, [mem.isOptionsModalOpen]);
+  }, [mem.isOptionsModalOpen, currentSurah, currentAyah, maxAyah]);
 
   if (!mem.isOptionsModalOpen) return null;
 
@@ -95,7 +100,11 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
     if (mem.tasmee.isEnabled) {
       dispatch(closeTasmee());
     } else {
-      dispatch(openTasmeeReady({ surah: currentSurah, ayah: currentAyah }));
+      const visible = detectVisibleVerseInDom();
+      const targetSurah = visible?.surah ?? currentSurah;
+      const targetMax = Math.max(1, getAyahCountForSurah(targetSurah));
+      const targetAyah = Math.max(1, Math.min(targetMax, visible?.ayah ?? currentAyah));
+      dispatch(openTasmeeReady({ surah: targetSurah, ayah: targetAyah }));
     }
   };
 
@@ -110,6 +119,9 @@ const MemorizationOptionsModal: React.FC<MemorizationOptionsModalProps> = ({
         completedRepetitions: 0,
       }),
     );
+    if (mem.tasmee.isEnabled) {
+      dispatch(updateTasmeeState({ activeSurah: currentSurah, activeAyah: start }));
+    }
     close();
   };
 

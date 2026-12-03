@@ -37,7 +37,15 @@ import {
   JUZ_AMMA_TAJWEED_PAGES,
   JUZ_TABARAK_TAJWEED_PAGES,
 } from '@/quranai/tajweed/madaniPageIndex';
-import { decidePostGradeTransition } from '@/quranai/teacher/lessonFlow';
+import {
+  decidePostGradeTransition,
+  decideReciteOnlyCompletionTransition,
+} from '@/quranai/teacher/lessonFlow';
+import {
+  computeNextTasmeeStep,
+  computeTasmeeRouteNavigationTarget,
+  resolveActiveReaderCoords,
+} from '@/quranai/teacher/tasmeeNavigation';
 import { buildMistakeTailTurn, sanitizeTurns } from '@/quranai/teacher/teacherRepository';
 import {
   KidsRewardsState,
@@ -62,7 +70,7 @@ import memorizationReducer, {
   setWordWindowSize,
 } from '@/redux/slices/QuranReader/memorization';
 import ThemeType from '@/redux/types/ThemeType';
-import { QuranFont, ReadingPreference } from '@/types/QuranReader';
+import { QuranFont, QuranReaderDataType, ReadingPreference } from '@/types/QuranReader';
 
 describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
   it('builds valid 80x257 Slaney Mel filterbank and normalizes speech with Bessel CMVN', () => {
@@ -385,31 +393,39 @@ describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
       evaluation: {
         surah: 1,
         ayah: 1,
+        turnIndex: 0,
+        totalTurns: 1,
         scorePercent: 95,
         wordAccuracy: 1,
         tashkeelAccuracy: 0.95,
+        confidenceScore: 0.95,
         passed: true,
         noSpeechDetected: false,
+        decodedTranscript: 'بسم الله الرحمن',
         wordGrades: [],
       },
       starsEarned: 3,
       missedWordIndices: [],
-      tashkeelSlipIndices: [],
+      tashkeelHintWordIndices: [],
     };
     const failedOutcome = {
       evaluation: {
         surah: 1,
         ayah: 1,
+        turnIndex: 0,
+        totalTurns: 1,
         scorePercent: 50,
         wordAccuracy: 0.5,
         tashkeelAccuracy: 0.5,
+        confidenceScore: 0.5,
         passed: false,
         noSpeechDetected: false,
+        decodedTranscript: 'بسم',
         wordGrades: [],
       },
       starsEarned: 0,
       missedWordIndices: [1],
-      tashkeelSlipIndices: [],
+      tashkeelHintWordIndices: [],
     };
 
     // Passed Ayah -> auto-plays Next Ayah
@@ -527,5 +543,255 @@ describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
       repeatFromFirstMistakeOnly: true,
     });
     expect(done).toEqual({ kind: 'SURAH_COMPLETED' });
+
+    // Mistake on Al-Fatiha Ayah 4 stays on Ayah 4's exact turn (never jumps to Ayah 1)
+    const fatihaAyah4Turn: TurnSpec = {
+      ...turn,
+      qariStartSec: 0.14,
+      qariEndSec: 3.06,
+      uthmaniWords: ['مَٰلِكِ', 'يَوۡمِ', 'ٱلدِّينِ'],
+      normalizedWords: ['مالك', 'يوم', 'الدين'],
+      qariOnnxWords: ['مَالِكِ', 'يَوْمِ', 'الدِّينِ'],
+    };
+    const retryAyah4 = decidePostGradeTransition({
+      outcome: {
+        ...failedOutcome,
+        evaluation: { ...failedOutcome.evaluation, surah: 1, ayah: 4 },
+        missedWordIndices: [0],
+      },
+      turnGraded: fatihaAyah4Turn,
+      turnIndex: 0,
+      totalTurns: 1,
+      ayah: 4,
+      maxAyah: 7,
+      ayahRepeatDone: 0,
+      ayahRepeatTarget: 1,
+      surahRepeatDone: 0,
+      surahRepeatTarget: 1,
+      autoNextEnabled: true,
+      repeatFromFirstMistakeOnly: true,
+    });
+    expect(retryAyah4.kind).toBe('AUTO_RETRY');
+    if (retryAyah4.kind === 'AUTO_RETRY') {
+      expect(retryAyah4.retryTurn.uthmaniWords).toEqual(['مَٰلِكِ', 'يَوۡمِ', 'ٱلدِّينِ']);
+      expect(retryAyah4.retryTurn.qariStartSec).toBeCloseTo(0.14, 2);
+    }
+  });
+
+  it('auto-advances to the next Surah in Kids Recite Only mode upon finishing a Surah', () => {
+    // Mid-surah advances to next Ayah in same Surah
+    expect(
+      decideReciteOnlyCompletionTransition({
+        surah: 112,
+        ayah: 2,
+        maxAyah: 4,
+        autoNextEnabled: true,
+      }),
+    ).toMatchObject({ kind: 'NEXT_AYAH', nextSurah: 112, nextAyah: 3, autoPlay: true });
+
+    // End of Al-Ikhlas (112:4) automatically moves to Al-Falaq (113:1)
+    expect(
+      decideReciteOnlyCompletionTransition({
+        surah: 112,
+        ayah: 4,
+        maxAyah: 4,
+        autoNextEnabled: true,
+      }),
+    ).toMatchObject({
+      kind: 'NEXT_SURAH',
+      completedSurah: 112,
+      nextSurah: 113,
+      nextAyah: 1,
+      autoPlay: true,
+    });
+
+    // End of Al-Fatiha (1:7) automatically moves to Al-Baqarah (2:1)
+    expect(
+      decideReciteOnlyCompletionTransition({
+        surah: 1,
+        ayah: 7,
+        maxAyah: 7,
+        autoNextEnabled: true,
+      }),
+    ).toMatchObject({
+      kind: 'NEXT_SURAH',
+      completedSurah: 1,
+      nextSurah: 2,
+      nextAyah: 1,
+      autoPlay: true,
+    });
+
+    // End of An-Nas (114:6) completes the Quran
+    expect(
+      decideReciteOnlyCompletionTransition({
+        surah: 114,
+        ayah: 6,
+        maxAyah: 6,
+        autoNextEnabled: true,
+      }),
+    ).toEqual({ kind: 'QURAN_COMPLETED', completedSurah: 114 });
+
+    // Respects autoNextEnabled = false
+    expect(
+      decideReciteOnlyCompletionTransition({
+        surah: 112,
+        ayah: 4,
+        maxAyah: 4,
+        autoNextEnabled: false,
+      }),
+    ).toEqual({ kind: 'STAY_PASSED' });
+  });
+
+  it('accurately determines current Surah/Ayah and cross-Surah navigation for Normal Mode Live Recite', () => {
+    // 1. Chapter route tracks scrolled Ayah within the same Surah
+    const chScrolled = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '2:1', chapterId: 2, verseNumber: 1, pageNumber: 2 } as any],
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Chapter,
+      routeId: 2,
+      lastReadVerseKey: '2:255',
+      lastReadPage: '42',
+    });
+    expect(chScrolled.coords).toEqual({ surah: 2, ayah: 255 });
+    expect(chScrolled.routeChapterId).toBe(2);
+
+    // 2. Chapter route REJECTS stale lastReadVerseKey from a previously visited Surah
+    const chStale = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '112:1', chapterId: 112, verseNumber: 1, pageNumber: 604 } as any],
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Chapter,
+      routeId: 112,
+      lastReadVerseKey: '1:4',
+      lastReadPage: '1',
+    });
+    expect(chStale.coords).toEqual({ surah: 112, ayah: 1 });
+
+    // 3. Page route (/page/604) never confuses pageId=604 with Surah 604 and tracks multi-Surah page
+    const page604Same = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '112:1', verseNumber: 1, pageNumber: 604 } as any],
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Page,
+      routeId: 604,
+      lastReadVerseKey: '113:2',
+      lastReadPage: '604',
+    });
+    expect(page604Same.coords).toEqual({ surah: 113, ayah: 2 });
+
+    const page604Stale = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '112:1', verseNumber: 1, pageNumber: 604 } as any],
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Page,
+      routeId: 604,
+      lastReadVerseKey: '2:10',
+      lastReadPage: '3',
+    });
+    expect(page604Stale.coords).toEqual({ surah: 112, ayah: 1 });
+
+    // 4. Juz route accepts verses inside lookupRange and rejects stale verses outside
+    const juz30 = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '78:1', chapterId: 78, verseNumber: 1, pageNumber: 582 } as any],
+        pagesLookup: { lookupRange: { from: '78:1', to: '114:6' } },
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Juz,
+      routeId: 30,
+      lastReadVerseKey: '85:3',
+    });
+    expect(juz30.coords).toEqual({ surah: 85, ayah: 3 });
+
+    const juz30Stale = resolveActiveReaderCoords({
+      initialData: {
+        verses: [{ verseKey: '78:1', chapterId: 78, verseNumber: 1, pageNumber: 582 } as any],
+        pagesLookup: { lookupRange: { from: '78:1', to: '114:6' } },
+      } as any,
+      quranReaderDataType: QuranReaderDataType.Juz,
+      routeId: 30,
+      lastReadVerseKey: '2:5',
+    });
+    expect(juz30Stale.coords).toEqual({ surah: 78, ayah: 1 });
+
+    // 5. Next step calculation crosses Surahs cleanly and only wraps activeRange when inside that range
+    expect(computeNextTasmeeStep({ surah: 1, ayah: 4, activeRange: null })).toEqual({
+      kind: 'ADVANCE',
+      nextSurah: 1,
+      nextAyah: 5,
+      crossedSurah: false,
+    });
+    expect(computeNextTasmeeStep({ surah: 1, ayah: 7, activeRange: null })).toEqual({
+      kind: 'ADVANCE',
+      nextSurah: 2,
+      nextAyah: 1,
+      crossedSurah: true,
+    });
+    expect(computeNextTasmeeStep({ surah: 114, ayah: 6, activeRange: null })).toEqual({
+      kind: 'END_OF_QURAN',
+    });
+
+    const range78 = {
+      startVerseKey: '78:1',
+      endVerseKey: '78:5',
+      targetRepetitions: 3,
+      completedRepetitions: 0,
+    };
+    expect(computeNextTasmeeStep({ surah: 78, ayah: 5, activeRange: range78 })).toEqual({
+      kind: 'WRAP_RANGE',
+      nextSurah: 78,
+      nextAyah: 1,
+    });
+    // Verse outside range78 must NOT wrongly wrap to 78:1
+    expect(computeNextTasmeeStep({ surah: 2, ayah: 5, activeRange: range78 })).toEqual({
+      kind: 'ADVANCE',
+      nextSurah: 2,
+      nextAyah: 6,
+      crossedSurah: false,
+    });
+
+    // 6. Cross-Surah / Cross-Page reader route navigation
+    expect(
+      computeTasmeeRouteNavigationTarget({
+        targetSurah: 2,
+        targetAyah: 1,
+        quranReaderDataType: QuranReaderDataType.Chapter,
+        routeChapterId: 1,
+        routePageNumber: null,
+        isTargetInDom: false,
+      }),
+    ).toBe('/2');
+    expect(
+      computeTasmeeRouteNavigationTarget({
+        targetSurah: 1,
+        targetAyah: 5,
+        quranReaderDataType: QuranReaderDataType.Chapter,
+        routeChapterId: 1,
+        routePageNumber: null,
+        isTargetInDom: true,
+      }),
+    ).toBeNull();
+    // On page 604, moving from 112:4 to 113:1 stays on page 604 (same Madani page!)
+    expect(
+      computeTasmeeRouteNavigationTarget({
+        targetSurah: 113,
+        targetAyah: 1,
+        quranReaderDataType: QuranReaderDataType.Page,
+        routeChapterId: null,
+        routePageNumber: 604,
+        isTargetInDom: true,
+      }),
+    ).toBeNull();
+    // On page 603, crossing to 112:1 navigates to /page/604
+    expect(
+      computeTasmeeRouteNavigationTarget({
+        targetSurah: 112,
+        targetAyah: 1,
+        quranReaderDataType: QuranReaderDataType.Page,
+        routeChapterId: null,
+        routePageNumber: 603,
+        isTargetInDom: false,
+      }),
+    ).toBe('/page/604');
   });
 });

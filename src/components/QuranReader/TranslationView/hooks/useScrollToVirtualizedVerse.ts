@@ -10,6 +10,7 @@ import useStartingVerseScrollTarget from './useStartingVerseScrollTarget';
 
 import DataContext from '@/contexts/DataContext';
 import useAudioNavigationScroll from '@/hooks/useAudioNavigationScroll';
+import { QURANAI_SCROLL_TO_VERSE_EVENT } from '@/quranai/teacher/tasmeeNavigation';
 import { selectNavbar } from '@/redux/slices/navbar';
 import { selectPinnedVerses } from '@/redux/slices/QuranReader/pinnedVerses';
 import { QuranReaderDataType } from '@/types/QuranReader';
@@ -129,6 +130,25 @@ const useScrollToVirtualizedTranslationView = (
   );
 
   useAudioNavigationScroll(quranReaderDataType, onAudioNavigation, chapterId);
+
+  // Allow Normal-Mode Live Recitation (Tasmee') to scroll virtualized TranslationView cells
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleTasmeeScroll = (event: Event) => {
+      const { detail } = event as CustomEvent<{ surah?: number; ayah?: number }>;
+      if (!detail?.surah || !detail?.ayah) return;
+      if (
+        quranReaderDataType === QuranReaderDataType.Chapter &&
+        Number(chapterId) === detail.surah
+      ) {
+        scrollToBeginningOfVerseCell(Math.max(0, detail.ayah - 1));
+      }
+    };
+    window.addEventListener(QURANAI_SCROLL_TO_VERSE_EVENT, handleTasmeeScroll);
+    return () => {
+      window.removeEventListener(QURANAI_SCROLL_TO_VERSE_EVENT, handleTasmeeScroll);
+    };
+  }, [chapterId, quranReaderDataType, scrollToBeginningOfVerseCell]);
 
   useEffect(() => {
     return () => {

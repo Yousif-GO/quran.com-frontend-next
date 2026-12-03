@@ -1,6 +1,9 @@
+/* eslint-disable max-lines */
+/* eslint-disable react-func/max-lines-per-function */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import classNames from 'classnames';
+import { useRouter } from 'next/router';
 import useTranslation from 'next-translate/useTranslation';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -14,6 +17,13 @@ import {
   evaluateCrossAyahContinuation,
 } from '@/quranai/asr/tasmeeMatcher';
 import { BrowserMicRecorder } from '@/quranai/audio/micRecorder';
+import {
+  computeNextTasmeeStep,
+  computeTasmeeRouteNavigationTarget,
+  detectVisibleVerseInDom,
+  QURANAI_SCROLL_TO_VERSE_EVENT,
+  SurahAyahCoords,
+} from '@/quranai/teacher/tasmeeNavigation';
 import {
   getAyahCountForSurah,
   getSurahNameAr,
@@ -33,11 +43,23 @@ import {
   setMemorizationOptionsOpen,
   updateTasmeeState,
 } from '@/redux/slices/QuranReader/memorization';
+import { QuranReaderDataType } from '@/types/QuranReader';
 
 interface LiveTasmeeDockProps {
   currentSurah: number;
   currentAyah: number;
+  quranReaderDataType?: QuranReaderDataType;
+  routeChapterId?: number | null;
+  routePageNumber?: number | null;
+  routeLookupRange?: { from: SurahAyahCoords; to: SurahAyahCoords } | null;
+  routeIdentity?: string;
 }
+
+/**
+ * Module-scoped handoff so crossing a Surah or Page boundary during active Live Recitation
+ * seamlessly resumes listening once Next.js mounts the destination Surah/Page route.
+ */
+let pendingCrossRouteTasmeeResume: SurahAyahCoords | null = null;
 
 function buildRevealSpecFromVerse(verse: TeacherVerseSpec): AyahRevealSpec {
   const uthmani = verse.turns.flatMap((t) => t.uthmaniWords);
@@ -53,14 +75,52 @@ function buildRevealSpecFromVerse(verse: TeacherVerseSpec): AyahRevealSpec {
   };
 }
 
+function findVerseElementInDom(surah: number, ayah: number): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  // Prefer exact first-word location (works in ReadingView even when 2–3 short verses share one Mushaf line)
+  const wordEl = document.querySelector<HTMLElement>(`[data-word-location="${surah}:${ayah}:1"]`);
+  if (wordEl) return wordEl;
+  const anyWordEl = document.querySelector<HTMLElement>(
+    `[data-word-location^="${surah}:${ayah}:"]`,
+  );
+  if (anyWordEl) return anyWordEl;
+  return document.querySelector<HTMLElement>(`[data-verse-key="${surah}:${ayah}"]`);
+}
+
+function scrollReaderToVerse(surah: number, ayah: number): boolean {
+  const el = findVerseElementInDom(surah, ayah);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(QURANAI_SCROLL_TO_VERSE_EVENT, {
+        detail: { surah, ayah },
+      }),
+    );
+  }
+  return false;
+}
+
 /**
  * Normal-mode floating dock supporting:
- * 1. Live Recitation (Tasmee') — opens armed in READY state, glowing mic glyph when listening,
- *    zero detected-word highlight drawer (clean in-place Mushaf reveal only).
+ * 1. Live Recitation (Tasmee') — opens armed in READY state, tracks exact active Surah & Ayah
+ *    across ReadingView / TranslationView / Page / Juz routes, auto-navigates across Surah & page
+ *    boundaries, and reveals words cleanly in-place on the Mushaf.
  * 2. Compact Hide-Text Memorization bar when Hide Text is active without Tasmee'.
  */
-const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAyah }) => {
+const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
+  currentSurah,
+  currentAyah,
+  quranReaderDataType = QuranReaderDataType.Chapter,
+  routeChapterId = null,
+  routePageNumber = null,
+  routeLookupRange = null,
+  routeIdentity = '',
+}) => {
   const dispatch = useDispatch();
+  const router = useRouter();
   const { lang } = useTranslation('common');
   const isArabic = lang.startsWith('ar');
   const mem = useSelector(selectMemorization);
@@ -69,62 +129,259 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
   const [voiceEnergy, setVoiceEnergy] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
   const [totalWords, setTotalWords] = useState(0);
+  const [isSpecLoading, setIsSpecLoading] = useState(false);
 
   const recorderRef = useRef<BrowserMicRecorder | null>(null);
   const currentSpecRef = useRef<AyahRevealSpec | null>(null);
   const nextSpecRef = useRef<AyahRevealSpec | null>(null);
   const revealedCountRef = useRef(0);
   const isProcessingChunkRef = useRef(false);
+  const isAdvancingRef = useRef(false);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVoiceActiveMsRef = useRef(0);
   const hadSilenceGapRef = useRef(false);
-  const activeCoordsRef = useRef({ surah: currentSurah, ayah: currentAyah });
+  const activeCoordsRef = useRef<SurahAyahCoords>({
+    surah: tasmee.isEnabled ? tasmee.activeSurah : currentSurah,
+    ayah: tasmee.isEnabled ? tasmee.activeAyah : currentAyah,
+  });
+  const loadSeqRef = useRef(0);
+  const pendingCarryRef = useRef<{ surah: number; ayah: number; count: number } | null>(null);
+  const lastRouteIdentityRef = useRef<string>(routeIdentity);
+  const tasmeeStageRef = useRef<TasmeeStage>(tasmee.stage);
+  tasmeeStageRef.current = tasmee.stage;
+  const startListeningRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    isAdvancingRef.current = false;
+  }, []);
 
   const stopMicHardware = useCallback(() => {
+    clearAdvanceTimer();
     if (recorderRef.current) {
       recorderRef.current.stop();
       recorderRef.current = null;
     }
     setVoiceEnergy(0);
-  }, []);
+  }, [clearAdvanceTimer]);
 
-  // Load verse metadata (and next verse for seamless cross-ayah continuation)
-  const loadAyahSpecs = useCallback(async (surah: number, ayah: number) => {
-    activeCoordsRef.current = { surah, ayah };
-    revealedCountRef.current = 0;
-    setRevealedCount(0);
+  const navigateReaderIfNeeded = useCallback(
+    (targetSurah: number, targetAyah: number, resumeListeningAfterNav: boolean): boolean => {
+      const isTargetInDom = Boolean(findVerseElementInDom(targetSurah, targetAyah));
+      const targetUrl = computeTasmeeRouteNavigationTarget({
+        targetSurah,
+        targetAyah,
+        quranReaderDataType,
+        routeChapterId,
+        routePageNumber,
+        routeLookupRange,
+        isTargetInDom,
+      });
 
-    const verse = await teacherRepository.getVerse('husary_muallim', surah, ayah);
-    if (verse) {
-      const spec = buildRevealSpecFromVerse(verse);
-      currentSpecRef.current = spec;
-      setTotalWords(spec.uthmaniWords.length);
-
-      const nextCoords = teacherRepository.getNextAyahCoords(surah, ayah);
-      if (nextCoords && nextCoords.surah === surah) {
-        const nextV = await teacherRepository.getVerse(
-          'husary_muallim',
-          nextCoords.surah,
-          nextCoords.ayah,
-        );
-        nextSpecRef.current = nextV ? buildRevealSpecFromVerse(nextV) : null;
-      } else {
-        nextSpecRef.current = null;
+      if (!targetUrl) {
+        return false;
       }
-    } else {
+
+      if (resumeListeningAfterNav) {
+        pendingCrossRouteTasmeeResume = { surah: targetSurah, ayah: targetAyah };
+      } else {
+        pendingCrossRouteTasmeeResume = null;
+      }
+      stopMicHardware();
+      dispatch(
+        updateTasmeeState({
+          activeSurah: targetSurah,
+          activeAyah: targetAyah,
+          stage: TasmeeStage.READY,
+          errorMessage: null,
+        }),
+      );
+      router.push(targetUrl).catch(() => undefined);
+      return true;
+    },
+    [
+      quranReaderDataType,
+      routeChapterId,
+      routePageNumber,
+      routeLookupRange,
+      stopMicHardware,
+      dispatch,
+      router,
+    ],
+  );
+
+  // Single-flight verse metadata loader (never matches stale specs and preserves cross-ayah carryCount)
+  const loadAyahSpecs = useCallback(
+    async (surah: number, ayah: number): Promise<AyahRevealSpec | null> => {
+      loadSeqRef.current += 1;
+      const mySeq = loadSeqRef.current;
+
+      activeCoordsRef.current = { surah, ayah };
       currentSpecRef.current = null;
       nextSpecRef.current = null;
-      setTotalWords(0);
+      setIsSpecLoading(true);
+
+      const pendingCarry = pendingCarryRef.current;
+      const initialCarry =
+        pendingCarry && pendingCarry.surah === surah && pendingCarry.ayah === ayah
+          ? pendingCarry.count
+          : 0;
+      pendingCarryRef.current = null;
+
+      revealedCountRef.current = initialCarry;
+      setRevealedCount(initialCarry);
+
+      try {
+        const verse = await teacherRepository.getVerse('husary_muallim', surah, ayah, (p) => {
+          if (loadSeqRef.current !== mySeq) return;
+          dispatch(
+            updateTasmeeState({
+              downloadPercent: p.overallPercent,
+              downloadLabel: p.label,
+            }),
+          );
+        });
+        if (loadSeqRef.current !== mySeq) return null;
+
+        if (!verse) {
+          currentSpecRef.current = null;
+          nextSpecRef.current = null;
+          setTotalWords(0);
+          setIsSpecLoading(false);
+          return null;
+        }
+
+        const spec = buildRevealSpecFromVerse(verse);
+        currentSpecRef.current = spec;
+        const clampedCarry = Math.min(initialCarry, spec.uthmaniWords.length);
+        revealedCountRef.current = clampedCarry;
+        setRevealedCount(clampedCarry);
+        setTotalWords(spec.uthmaniWords.length);
+        setIsSpecLoading(false);
+
+        if (clampedCarry > 0) {
+          dispatch(
+            revealWordsUpToCount({
+              verseKey: `${surah}:${ayah}`,
+              count: clampedCarry,
+              totalWordsInVerse: spec.uthmaniWords.length,
+            }),
+          );
+        }
+
+        // Scroll exact verse into view (supports multi-verse Mushaf lines and virtualized pages)
+        scrollReaderToVerse(surah, ayah);
+
+        // Preload next Ayah spec (including across Surah boundaries for seamless continuation)
+        const nextCoords = teacherRepository.getNextAyahCoords(surah, ayah);
+        if (nextCoords) {
+          teacherRepository
+            .getVerse('husary_muallim', nextCoords.surah, nextCoords.ayah)
+            .then((nextV) => {
+              if (loadSeqRef.current === mySeq) {
+                nextSpecRef.current = nextV ? buildRevealSpecFromVerse(nextV) : null;
+              }
+            })
+            .catch(() => {
+              if (loadSeqRef.current === mySeq) {
+                nextSpecRef.current = null;
+              }
+            });
+        } else {
+          nextSpecRef.current = null;
+        }
+
+        return spec;
+      } catch (err: any) {
+        if (loadSeqRef.current === mySeq) {
+          setIsSpecLoading(false);
+          dispatch(
+            updateTasmeeState({
+              stage: TasmeeStage.ERROR,
+              errorMessage: err?.message || 'Could not load Surah verse metadata',
+            }),
+          );
+        }
+        return null;
+      }
+    },
+    [dispatch],
+  );
+
+  // Keep Tasmee coordinates synced when the user navigates to a different Surah/Page route
+  useEffect(() => {
+    if (!routeIdentity) return;
+    const routeChanged = lastRouteIdentityRef.current !== routeIdentity;
+    lastRouteIdentityRef.current = routeIdentity;
+
+    if (!tasmee.isEnabled) return;
+
+    // If this route navigation was triggered by Tasmee crossing into the next Surah/Page, resume seamlessly!
+    if (pendingCrossRouteTasmeeResume) {
+      const target = pendingCrossRouteTasmeeResume;
+      const targetOnThisChapter =
+        quranReaderDataType !== QuranReaderDataType.Chapter ||
+        routeChapterId === null ||
+        routeChapterId === target.surah;
+      if (targetOnThisChapter) {
+        pendingCrossRouteTasmeeResume = null;
+        if (tasmee.activeSurah !== target.surah || tasmee.activeAyah !== target.ayah) {
+          dispatch(
+            updateTasmeeState({
+              activeSurah: target.surah,
+              activeAyah: target.ayah,
+            }),
+          );
+        }
+        setTimeout(() => {
+          startListeningRef.current().catch(() => undefined);
+        }, 250);
+        return;
+      }
     }
 
-    // Smoothly scroll the Mushaf verse into view
-    if (typeof document !== 'undefined') {
-      const el = document.querySelector(`[data-verse-key="${surah}:${ayah}"]`);
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!routeChanged) return;
+
+    // User manually switched to another Surah/Page via sidebar or URL: resync Tasmee to the new Surah/Ayah
+    const isOutOfRoute =
+      (quranReaderDataType === QuranReaderDataType.Chapter &&
+        routeChapterId !== null &&
+        tasmee.activeSurah !== routeChapterId) ||
+      (quranReaderDataType === QuranReaderDataType.Page &&
+        routePageNumber !== null &&
+        !findVerseElementInDom(tasmee.activeSurah, tasmee.activeAyah));
+
+    if (isOutOfRoute) {
+      stopMicHardware();
+      dispatch(
+        updateTasmeeState({
+          activeSurah: currentSurah,
+          activeAyah: currentAyah,
+          stage: TasmeeStage.READY,
+          errorMessage: null,
+        }),
+      );
     }
-  }, []);
+  }, [
+    routeIdentity,
+    tasmee.isEnabled,
+    tasmee.activeSurah,
+    tasmee.activeAyah,
+    quranReaderDataType,
+    routeChapterId,
+    routePageNumber,
+    currentSurah,
+    currentAyah,
+    dispatch,
+    stopMicHardware,
+  ]);
 
   useEffect(() => {
     if (!tasmee.isEnabled) {
+      pendingCrossRouteTasmeeResume = null;
       stopMicHardware();
       return;
     }
@@ -135,40 +392,72 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
 
   const advanceToNextAyah = useCallback(
     async (carryCount = 0) => {
-      const { surah, ayah } = activeCoordsRef.current;
-      const next = teacherRepository.getNextAyahCoords(surah, ayah);
-      if (!next) return;
+      if (isAdvancingRef.current) return;
+      isAdvancingRef.current = true;
+      if (advanceTimerRef.current) {
+        clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = null;
+      }
 
-      // Check active memorization range wrap-around
-      if (mem.activeRange) {
-        const [, endA] = mem.activeRange.endVerseKey.split(':').map(Number);
-        const [startS, startA] = mem.activeRange.startVerseKey.split(':').map(Number);
-        if (ayah >= endA) {
-          dispatch(incrementRangeCompletion());
-          dispatch(updateTasmeeState({ activeSurah: startS, activeAyah: startA }));
-          await quranAsrClient.resetStream();
+      try {
+        const { surah, ayah } = activeCoordsRef.current;
+        const step = computeNextTasmeeStep({
+          surah,
+          ayah,
+          activeRange: mem.activeRange,
+        });
+
+        if (step.kind === 'END_OF_QURAN') {
+          stopMicHardware();
+          dispatch(updateTasmeeState({ stage: TasmeeStage.READY }));
           return;
         }
-      }
 
-      dispatch(updateTasmeeState({ activeSurah: next.surah, activeAyah: next.ayah }));
-      await quranAsrClient.resetStream();
-      if (carryCount > 0) {
-        revealedCountRef.current = carryCount;
-        setRevealedCount(carryCount);
+        if (step.kind === 'WRAP_RANGE') {
+          dispatch(incrementRangeCompletion());
+          const navigated = navigateReaderIfNeeded(
+            step.nextSurah,
+            step.nextAyah,
+            tasmeeStageRef.current === TasmeeStage.LISTENING,
+          );
+          if (!navigated) {
+            pendingCarryRef.current = null;
+            dispatch(
+              updateTasmeeState({
+                activeSurah: step.nextSurah,
+                activeAyah: step.nextAyah,
+              }),
+            );
+            await quranAsrClient.resetStream();
+          }
+          return;
+        }
+
+        const wasListening = tasmeeStageRef.current === TasmeeStage.LISTENING;
+        const navigated = navigateReaderIfNeeded(step.nextSurah, step.nextAyah, wasListening);
+        if (navigated) {
+          return;
+        }
+
+        pendingCarryRef.current =
+          carryCount > 0 ? { surah: step.nextSurah, ayah: step.nextAyah, count: carryCount } : null;
         dispatch(
-          revealWordsUpToCount({
-            verseKey: `${next.surah}:${next.ayah}`,
-            count: carryCount,
+          updateTasmeeState({
+            activeSurah: step.nextSurah,
+            activeAyah: step.nextAyah,
           }),
         );
+        await quranAsrClient.resetStream();
+      } finally {
+        isAdvancingRef.current = false;
       }
     },
-    [dispatch, mem.activeRange],
+    [dispatch, mem.activeRange, navigateReaderIfNeeded, stopMicHardware],
   );
 
   const handleStartListening = useCallback(async () => {
     try {
+      clearAdvanceTimer();
       dispatch(
         updateTasmeeState({
           stage: TasmeeStage.DOWNLOADING_MODELS,
@@ -177,8 +466,20 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
         }),
       );
 
-      if (!currentSpecRef.current) {
-        await loadAyahSpecs(tasmee.activeSurah, tasmee.activeAyah);
+      const targetSurah = tasmee.activeSurah;
+      const targetAyah = tasmee.activeAyah;
+
+      // Always verify loaded spec matches the EXACT active (surah, ayah) before opening the mic
+      const existingSpec = currentSpecRef.current;
+      if (!existingSpec || existingSpec.surah !== targetSurah || existingSpec.ayah !== targetAyah) {
+        const loaded = await loadAyahSpecs(targetSurah, targetAyah);
+        if (!loaded) {
+          throw new Error(
+            isArabic
+              ? 'تعذر تحميل بيانات الآية الحالية'
+              : 'Could not load metadata for current Ayah',
+          );
+        }
       }
 
       await quranAsrClient.ensureStreamingReady(
@@ -196,6 +497,11 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
         },
       );
       await quranAsrClient.resetStream();
+
+      if (recorderRef.current) {
+        recorderRef.current.stop();
+        recorderRef.current = null;
+      }
 
       const recorder = new BrowserMicRecorder();
       recorderRef.current = recorder;
@@ -216,13 +522,29 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
           }
         },
         onChunk: async (pcmChunk) => {
-          if (isProcessingChunkRef.current) return;
+          if (isProcessingChunkRef.current || isAdvancingRef.current) return;
           const spec = currentSpecRef.current;
           if (!spec) return;
+          if (
+            spec.surah !== activeCoordsRef.current.surah ||
+            spec.ayah !== activeCoordsRef.current.ayah
+          ) {
+            return;
+          }
+
           isProcessingChunkRef.current = true;
           try {
             const decodedWords = await quranAsrClient.pushStreamingAudioChunk(pcmChunk);
             if (!decodedWords.length) return;
+
+            // Re-verify active spec didn't change while awaiting ASR worker
+            if (
+              currentSpecRef.current !== spec ||
+              isAdvancingRef.current ||
+              advanceTimerRef.current !== null
+            ) {
+              return;
+            }
 
             const prevCount = revealedCountRef.current;
             const nextCount = computeNextRevealedCount(
@@ -245,9 +567,10 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
               );
 
               if (nextCount >= spec.uthmaniWords.length) {
-                setTimeout(() => {
+                advanceTimerRef.current = setTimeout(() => {
+                  advanceTimerRef.current = null;
                   advanceToNextAyah(0).catch(() => undefined);
-                }, 280);
+                }, 260);
                 return;
               }
             }
@@ -288,7 +611,9 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
       );
     }
   }, [
+    clearAdvanceTimer,
     dispatch,
+    isArabic,
     loadAyahSpecs,
     tasmee.activeSurah,
     tasmee.activeAyah,
@@ -296,8 +621,11 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
     stopMicHardware,
   ]);
 
+  startListeningRef.current = handleStartListening;
+
   const handleMicClick = () => {
     if (tasmee.stage === TasmeeStage.LISTENING) {
+      pendingCrossRouteTasmeeResume = null;
       stopMicHardware();
       dispatch(updateTasmeeState({ stage: TasmeeStage.READY }));
       return;
@@ -311,18 +639,31 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
     handleStartListening();
   };
 
+  const handleManualStep = (target: SurahAyahCoords | null) => {
+    if (!target) return;
+    clearAdvanceTimer();
+    pendingCarryRef.current = null;
+    const wasListening = tasmee.stage === TasmeeStage.LISTENING;
+    const navigated = navigateReaderIfNeeded(target.surah, target.ayah, wasListening);
+    if (!navigated) {
+      dispatch(updateTasmeeState({ activeSurah: target.surah, activeAyah: target.ayah }));
+      quranAsrClient.resetStream().catch(() => undefined);
+    }
+  };
+
   const handlePrevAyah = () => {
     const prev = teacherRepository.getPrevAyahCoords(tasmee.activeSurah, tasmee.activeAyah);
-    if (!prev) return;
-    dispatch(updateTasmeeState({ activeSurah: prev.surah, activeAyah: prev.ayah }));
-    quranAsrClient.resetStream().catch(() => undefined);
+    handleManualStep(prev);
   };
 
   const handleNextAyah = () => {
     const next = teacherRepository.getNextAyahCoords(tasmee.activeSurah, tasmee.activeAyah);
-    if (!next) return;
-    dispatch(updateTasmeeState({ activeSurah: next.surah, activeAyah: next.ayah }));
-    quranAsrClient.resetStream().catch(() => undefined);
+    handleManualStep(next);
+  };
+
+  const handleSyncToCurrentView = () => {
+    const visible = detectVisibleVerseInDom() || { surah: currentSurah, ayah: currentAyah };
+    handleManualStep(visible);
   };
 
   // Case A: Live Recitation (Tasmee') Dock
@@ -334,7 +675,9 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
     else if (tasmee.stage === TasmeeStage.ERROR) orbMode = 'error';
 
     let statusText = isArabic ? 'اضغط الميكروفون للبدء' : 'Tap mic to start';
-    if (tasmee.stage === TasmeeStage.DOWNLOADING_MODELS) {
+    if (isSpecLoading && tasmee.stage !== TasmeeStage.DOWNLOADING_MODELS) {
+      statusText = isArabic ? 'جاري تحميل الآية...' : 'Loading Ayah...';
+    } else if (tasmee.stage === TasmeeStage.DOWNLOADING_MODELS) {
       statusText = isArabic
         ? `تحميل النموذج ${tasmee.downloadPercent}٪`
         : `Downloading AI ${tasmee.downloadPercent}%`;
@@ -356,16 +699,21 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
       ? getSurahNameAr(tasmee.activeSurah)
       : getSurahNameEn(tasmee.activeSurah);
 
+    const hasScrolledAwayWhilePaused =
+      tasmee.stage === TasmeeStage.READY &&
+      (currentSurah !== tasmee.activeSurah || currentAyah !== tasmee.activeAyah);
+
     return (
-      <div className={styles.dockWrapper}>
+      <div className={styles.dockWrapper} dir={isArabic ? 'rtl' : 'ltr'}>
         <div className={styles.dockPill}>
           <button
             type="button"
             className={styles.navBtn}
             onClick={handlePrevAyah}
             aria-label={isArabic ? 'الآية السابقة' : 'Previous Ayah'}
+            title={isArabic ? 'الآية السابقة' : 'Previous Ayah'}
           >
-            ‹
+            {isArabic ? '›' : '‹'}
           </button>
 
           <div className={styles.statusBadge}>
@@ -403,9 +751,25 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
             className={styles.navBtn}
             onClick={handleNextAyah}
             aria-label={isArabic ? 'الآية التالية' : 'Next Ayah'}
+            title={isArabic ? 'الآية التالية' : 'Next Ayah'}
           >
-            ›
+            {isArabic ? '‹' : '›'}
           </button>
+
+          {hasScrolledAwayWhilePaused && (
+            <button
+              type="button"
+              className={styles.navBtn}
+              onClick={handleSyncToCurrentView}
+              title={
+                isArabic
+                  ? `ابدأ التسميع من الموضع الحالي (${currentSurah}:${currentAyah})`
+                  : `Jump Live Recite to visible verse (${currentSurah}:${currentAyah})`
+              }
+            >
+              📍 {currentSurah}:{currentAyah}
+            </button>
+          )}
 
           <button
             type="button"
@@ -419,6 +783,7 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
             type="button"
             className={styles.closeCircle}
             onClick={() => {
+              pendingCrossRouteTasmeeResume = null;
               stopMicHardware();
               dispatch(closeTasmee());
             }}
@@ -434,9 +799,8 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
   // Case B: Compact Hide-Text Memorization Bar (when Hide Text is enabled without Tasmee')
   if (!mem.isHiddenModeEnabled) return null;
 
-  const maxAyah = getAyahCountForSurah(currentSurah);
   return (
-    <div className={styles.dockWrapper}>
+    <div className={styles.dockWrapper} dir={isArabic ? 'rtl' : 'ltr'}>
       <div className={styles.dockPill}>
         <button type="button" className={styles.navBtn} onClick={() => dispatch(hideAllWords())}>
           {isArabic ? 'إخفاء الكل' : 'Hide All'}
@@ -445,14 +809,13 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({ currentSurah, currentAy
         <button
           type="button"
           className={styles.navBtn}
-          onClick={() =>
-            dispatch(
-              openTasmeeReady({
-                surah: currentSurah,
-                ayah: Math.max(1, Math.min(maxAyah, currentAyah)),
-              }),
-            )
-          }
+          onClick={() => {
+            const visible = detectVisibleVerseInDom();
+            const targetSurah = visible?.surah ?? currentSurah;
+            const targetMax = getAyahCountForSurah(targetSurah);
+            const targetAyah = Math.max(1, Math.min(targetMax, visible?.ayah ?? currentAyah));
+            dispatch(openTasmeeReady({ surah: targetSurah, ayah: targetAyah }));
+          }}
           style={{
             background: 'rgba(16, 185, 129, 0.22)',
             borderColor: '#10b981',

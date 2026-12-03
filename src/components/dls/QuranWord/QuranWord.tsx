@@ -149,6 +149,10 @@ const QuranWord = ({
     !isWordMaskedHidden &&
     memorization.singleActiveWord?.verseKey === word.verseKey &&
     memorization.singleActiveWord?.position === word.position;
+  const isTasmeeActiveVerse =
+    !isStandaloneMode &&
+    memorization.tasmee.isEnabled &&
+    word.verseKey === `${memorization.tasmee.activeSurah}:${memorization.tasmee.activeAyah}`;
 
   // creating wordLocation instead of using `word.location` because
   // the value of `word.location` is `1:3:5-7`, but we want `1:3:5`
@@ -450,6 +454,7 @@ const QuranWord = ({
         [styles.memorizationMaskSlot]: isWordSubjectToMask,
         [styles.memorizationHidden]: isWordMaskedHidden,
         [styles.memorizationSingleActive]: isSingleActiveRevealedWord,
+        [styles.memorizationTasmeeActiveVerse]: isTasmeeActiveVerse && isWordMaskedHidden,
       })}
     >
       <Wrapper
