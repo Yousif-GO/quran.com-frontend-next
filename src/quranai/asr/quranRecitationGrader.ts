@@ -91,14 +91,39 @@ export function buildNoSpeechResult(
   };
 }
 
-export function greedyCtcDecode(
+export interface DecodedWordsWithConfidences {
+  words: string[];
+  wordConfidences: Float32Array;
+}
+
+export function greedyCtcDecodeWithConfidences(
   logprobs: Float32Array[],
   vocab: string[],
   blankId = DEFAULT_BLANK_ID,
-): string[] {
-  if (!logprobs.length) return [];
-  let out = '';
+): DecodedWordsWithConfidences {
+  if (!logprobs.length) return { words: [], wordConfidences: new Float32Array(0) };
+
+  const words: string[] = [];
+  const confs: number[] = [];
+  let curText = '';
+  let curProbSum = 0;
+  let curTokenCount = 0;
   let prevId = -1;
+
+  const flushWord = () => {
+    const trimmed = curText.trim();
+    if (trimmed.length > 0) {
+      const parts = trimmed.split(/\s+/).filter(Boolean);
+      const meanConf = curTokenCount > 0 ? curProbSum / curTokenCount : 0;
+      for (let p = 0; p < parts.length; p += 1) {
+        words.push(parts[p]);
+        confs.push(Math.max(0, Math.min(1, meanConf)));
+      }
+    }
+    curText = '';
+    curProbSum = 0;
+    curTokenCount = 0;
+  };
 
   for (let t = 0; t < logprobs.length; t += 1) {
     const frame = logprobs[t];
@@ -113,15 +138,44 @@ export function greedyCtcDecode(
     }
     if (bestId !== prevId) {
       if (bestId !== blankId && bestId >= 0 && bestId < vocab.length) {
-        out += vocab[bestId];
+        const piece = vocab[bestId] ?? '';
+        const prob = Math.exp(Math.max(-30, Math.min(0, bestVal)));
+        if (piece.includes('\u2581')) {
+          const splitParts = piece.split('\u2581');
+          // Prefix before the first word-boundary marker belongs to the ongoing word
+          if (splitParts[0]) {
+            curText += splitParts[0];
+            curProbSum += prob;
+            curTokenCount += 1;
+          }
+          for (let sIdx = 1; sIdx < splitParts.length; sIdx += 1) {
+            flushWord();
+            if (splitParts[sIdx]) {
+              curText += splitParts[sIdx];
+              curProbSum += prob;
+              curTokenCount += 1;
+            }
+          }
+        } else {
+          curText += piece;
+          curProbSum += prob;
+          curTokenCount += 1;
+        }
       }
       prevId = bestId;
     }
   }
+  flushWord();
 
-  const text = out.replace(/\u2581/g, ' ').trim();
-  if (!text) return [];
-  return text.split(/\s+/).filter(Boolean);
+  return { words, wordConfidences: Float32Array.from(confs) };
+}
+
+export function greedyCtcDecode(
+  logprobs: Float32Array[],
+  vocab: string[],
+  blankId = DEFAULT_BLANK_ID,
+): string[] {
+  return greedyCtcDecodeWithConfidences(logprobs, vocab, blankId).words;
 }
 
 export function phoneticRasm(word: string): string {
@@ -172,6 +226,18 @@ export function similarityRatio(a: string, b: string): number {
   return Math.max(0.0, Math.min(1.0, 1.0 - dist / maxLen));
 }
 
+/**
+ * Handles Uthmani Silat Ha al-Kinayah (`لَّهُۥ` -> `لَّهُو`, `بِهِۦ` -> `بِهِي`) where
+ * teacher JSONs expand small-waw (`ۥ`) / small-ya (`ۦ`) into trailing `و` / `ي`, while ASR
+ * outputs standard Arabic `لَهُ` / `بِهِ`. Never strips standalone 2-letter `هُوَ` / `هِيَ`.
+ */
+function stripTrailingSilatHa(rasm: string): string {
+  if (rasm.length >= 3 && (rasm.endsWith('هو') || rasm.endsWith('هي'))) {
+    return rasm.slice(0, -1);
+  }
+  return rasm;
+}
+
 export function matchesPhoneticRasm(
   hypWord: string,
   refNormWord: string,
@@ -184,6 +250,12 @@ export function matchesPhoneticRasm(
   if (!hr && !rr) return true;
   if (!hr || !rr) return false;
   if (hr === rr || hr === qr) return true;
+
+  // Accept Uthmani Silat Ha al-Kinayah orthographic expansion (`لَّهُو` <-> `لَهُ`, `بَعْدِهِي` <-> `بَعدِهِ`)
+  const hrSilat = stripTrailingSilatHa(hr);
+  const rrSilat = stripTrailingSilatHa(rr);
+  const qrSilat = stripTrailingSilatHa(qr);
+  if (hrSilat === rrSilat || hrSilat === qrSilat) return true;
 
   if (rr.length >= 5) {
     const simRef = similarityRatio(rr, hr);
@@ -246,10 +318,30 @@ function extractConsonantVowelSequence(word: string): Array<[string, string | nu
   return result;
 }
 
-function hasExplicitVowelConflict(hypWord: string, targetWord: string): boolean {
+function vowelsCompatible(v1: string, v2: string, allowTanweenRelaxation = false): boolean {
+  if (v1 === v2) return true;
+  // Madd al-Iwad / Waqf relaxation: Fathatan (ً) <-> Fatha (َ) before alef (e.g. كُفُوًا <-> كُفُوَا),
+  // and on the final word of a turn, tanween (ٌ / ٍ / ً) <-> corresponding short vowel (ُ / ِ / َ).
+  if ((v1 === '\u064B' && v2 === '\u064E') || (v1 === '\u064E' && v2 === '\u064B')) return true;
+  if (allowTanweenRelaxation) {
+    if ((v1 === '\u064C' && v2 === '\u064F') || (v1 === '\u064F' && v2 === '\u064C')) return true;
+    if ((v1 === '\u064D' && v2 === '\u0650') || (v1 === '\u0650' && v2 === '\u064D')) return true;
+  }
+  return false;
+}
+
+function hasExplicitVowelConflict(
+  hypWord: string,
+  targetWord: string,
+  isFinalWordInTurn = false,
+): boolean {
   const hypFinal = extractFinalActiveVowel(hypWord);
   const targetFinal = extractFinalActiveVowel(targetWord);
-  if (hypFinal !== null && targetFinal !== null && hypFinal !== targetFinal) {
+  if (
+    hypFinal !== null &&
+    targetFinal !== null &&
+    !vowelsCompatible(hypFinal, targetFinal, isFinalWordInTurn)
+  ) {
     return true;
   }
 
@@ -261,7 +353,13 @@ function hasExplicitVowelConflict(hypWord: string, targetWord: string): boolean 
     for (let i = 0; i < hypPairs.length; i += 1) {
       const [hCons, hVowel] = hypPairs[i];
       const [tCons, tVowel] = targetPairs[i];
-      if (hCons === tCons && hVowel !== null && tVowel !== null && hVowel !== tVowel) {
+      const isLastPair = i === hypPairs.length - 1;
+      if (
+        hCons === tCons &&
+        hVowel !== null &&
+        tVowel !== null &&
+        !vowelsCompatible(hVowel, tVowel, isFinalWordInTurn && isLastPair)
+      ) {
         return true;
       }
     }
@@ -274,7 +372,12 @@ function hasExplicitVowelConflict(hypWord: string, targetWord: string): boolean 
       }
       if (tIdx < targetPairs.length) {
         const tVowel = targetPairs[tIdx][1];
-        if (hVowel !== null && tVowel !== null && hVowel !== tVowel) {
+        const isLastPair = i === hypPairs.length - 1 && tIdx === targetPairs.length - 1;
+        if (
+          hVowel !== null &&
+          tVowel !== null &&
+          !vowelsCompatible(hVowel, tVowel, isFinalWordInTurn && isLastPair)
+        ) {
           return true;
         }
         tIdx += 1;
@@ -288,11 +391,12 @@ export function findTashkeelMismatch(
   hypWord: string,
   refNormWord: string,
   qariOnnxWord = refNormWord,
+  isFinalWordInTurn = false,
 ): boolean {
   const effectiveQari = qariOnnxWord || refNormWord;
   return (
-    hasExplicitVowelConflict(hypWord, refNormWord) &&
-    hasExplicitVowelConflict(hypWord, effectiveQari)
+    hasExplicitVowelConflict(hypWord, refNormWord, isFinalWordInTurn) &&
+    hasExplicitVowelConflict(hypWord, effectiveQari, isFinalWordInTurn)
   );
 }
 
@@ -460,6 +564,160 @@ export function computeSelectiveMonotonicTokenConfidences(
   return confidences;
 }
 
+const GRADER_ISTIADHAH_RASMS = new Set(['عوذ', 'بلله', 'لله', 'من', 'لشيطن', 'لرجيم']);
+const GRADER_BASMALAH_RASMS = new Set(['بسم', 'لله', 'لرحمن', 'لرحيم']);
+
+function stripLeadingOpeningFormula(
+  surah: number,
+  ayah: number,
+  hypWords: string[],
+  hypConfs?: Float32Array,
+): { words: string[]; confs?: Float32Array } {
+  if (ayah !== 1 || hypWords.length < 3) {
+    return { words: hypWords, confs: hypConfs };
+  }
+  let startIdx = 0;
+
+  // 1. Optional Isti'adhah ("أعوذ بالله من الشيطان الرجيم")
+  if (startIdx < hypWords.length && phoneticRasm(hypWords[startIdx]) === 'عوذ') {
+    let idx = startIdx;
+    let matched = 0;
+    while (idx < hypWords.length && idx - startIdx < 5) {
+      if (GRADER_ISTIADHAH_RASMS.has(phoneticRasm(hypWords[idx]))) {
+        matched += 1;
+        idx += 1;
+      } else {
+        break;
+      }
+    }
+    if (matched >= 3 && idx < hypWords.length) {
+      startIdx = idx;
+    }
+  }
+
+  // 2. Optional Basmalah ("بسم الله الرحمن الرحيم") before Surah 2..114 Ayah 1
+  if (surah !== 1 && startIdx < hypWords.length) {
+    let idx = startIdx;
+    let matched = 0;
+    while (idx < hypWords.length && idx - startIdx < 4) {
+      if (GRADER_BASMALAH_RASMS.has(phoneticRasm(hypWords[idx]))) {
+        matched += 1;
+        idx += 1;
+      } else {
+        break;
+      }
+    }
+    if (matched >= 2 && idx < hypWords.length) {
+      startIdx = idx;
+    }
+  }
+
+  if (startIdx <= 0) return { words: hypWords, confs: hypConfs };
+  return {
+    words: hypWords.slice(startIdx),
+    confs: hypConfs ? hypConfs.subarray(startIdx) : undefined,
+  };
+}
+
+function matchesMergedTwoRefWords(
+  hypWord: string,
+  r1Norm: string,
+  r1Qari: string,
+  r2Norm: string,
+  r2Qari: string,
+): boolean {
+  const hr = stripTrailingSilatHa(phoneticRasm(hypWord));
+  if (hr.length < 3) return false;
+  const r1 = phoneticRasm(r1Norm);
+  const r2 = stripTrailingSilatHa(phoneticRasm(r2Norm));
+  const q1 = phoneticRasm(r1Qari || r1Norm);
+  const q2 = stripTrailingSilatHa(phoneticRasm(r2Qari || r2Norm));
+  if (hr === r1 + r2 || hr === q1 + q2) return true;
+
+  // Idgham Bila Ghunnah across word boundary (e.g. يَكُن لَّهُ -> يَكُلَّهُ, مِن رَّبِّ -> مِرَّبِّ)
+  if (r1.endsWith('ن') && (r2.startsWith('ل') || r2.startsWith('ر'))) {
+    const idghamRasm = r1.slice(0, -1) + r2;
+    if (hr === idghamRasm) return true;
+  }
+  return false;
+}
+
+/**
+ * Normalizes Wasl/Idgham merged tokens (`مِنشَرِّ` -> `مِن`, `شَرِّ`; `يَكُلَّهُ` -> `يَكُن`, `لَهُ`)
+ * and split BPE words (`ال` + `فَلَقِ` -> `الفَلَقِ`) before DP alignment so natural Tajweed
+ * connected speech is graded accurately without false WORD_ERROR / MISSING penalties.
+ */
+function normalizeWaslAndSplitHypotheses(
+  refNormWords: string[],
+  qariOnnxWords: string[],
+  hypWords: string[],
+  hypConfs?: Float32Array,
+): { words: string[]; confs?: Float32Array } {
+  if (refNormWords.length === 0 || hypWords.length === 0) {
+    return { words: hypWords, confs: hypConfs };
+  }
+
+  const outWords: string[] = [];
+  const outConfs: number[] = [];
+  let hIdx = 0;
+
+  while (hIdx < hypWords.length) {
+    const curHyp = hypWords[hIdx];
+    const curConf = hypConfs ? hypConfs[hIdx] ?? 0.9 : 0.9;
+
+    // 1. Check if two adjacent hypothesis tokens split a single reference word (e.g. `ال` + `فلق`)
+    let mergedSplit = false;
+    if (hIdx + 1 < hypWords.length) {
+      const combined = curHyp + hypWords[hIdx + 1];
+      const nextConf = hypConfs ? hypConfs[hIdx + 1] ?? curConf : curConf;
+      const curAlreadyMatchesRef = refNormWords.some((rn, idx) =>
+        matchesPhoneticRasm(curHyp, rn, qariOnnxWords[idx] ?? rn),
+      );
+      if (
+        !curAlreadyMatchesRef &&
+        refNormWords.some((rn, idx) => matchesPhoneticRasm(combined, rn, qariOnnxWords[idx] ?? rn))
+      ) {
+        outWords.push(combined);
+        outConfs.push((curConf + nextConf) / 2);
+        hIdx += 2;
+        mergedSplit = true;
+      }
+    }
+    if (mergedSplit) continue;
+
+    // 2. Check if a single hypothesis token merged two adjacent reference words via Wasl/Idgham
+    let splitMerged = false;
+    const exactSingleMatch = refNormWords.some((rn, idx) =>
+      matchesPhoneticRasm(curHyp, rn, qariOnnxWords[idx] ?? rn),
+    );
+    if (!exactSingleMatch && refNormWords.length >= 2) {
+      for (let r = 0; r < refNormWords.length - 1; r += 1) {
+        const r1 = refNormWords[r];
+        const q1 = qariOnnxWords[r] ?? r1;
+        const r2 = refNormWords[r + 1];
+        const q2 = qariOnnxWords[r + 1] ?? r2;
+        if (matchesMergedTwoRefWords(curHyp, r1, q1, r2, q2)) {
+          outWords.push(q1, q2);
+          outConfs.push(curConf, curConf);
+          hIdx += 1;
+          splitMerged = true;
+          break;
+        }
+      }
+    }
+    if (splitMerged) continue;
+
+    outWords.push(curHyp);
+    outConfs.push(curConf);
+    hIdx += 1;
+  }
+
+  return {
+    words: outWords,
+    confs: hypConfs ? Float32Array.from(outConfs) : undefined,
+  };
+}
+
 export function gradeDecodedWords(
   surah: number,
   ayah: number,
@@ -468,6 +726,7 @@ export function gradeDecodedWords(
   wordConfidences: Float32Array,
   passThresholdPercent = 65.0,
   minWordAccuracy = 0.65,
+  decodedHypConfidences: Float32Array | undefined = undefined,
 ): TurnEvaluationResult {
   const nRef = turn.uthmaniWords.length;
   if (nRef === 0) {
@@ -487,51 +746,73 @@ export function gradeDecodedWords(
     };
   }
 
+  const stripped = stripLeadingOpeningFormula(surah, ayah, hypWords, decodedHypConfidences);
+  const normalizedHyp = normalizeWaslAndSplitHypotheses(
+    turn.normalizedWords,
+    turn.qariOnnxWords,
+    stripped.words,
+    stripped.confs,
+  );
+  const effectiveHypWords = normalizedHyp.words;
+  const effectiveHypConfs = normalizedHyp.confs;
+
   const alignedHypIndices = alignReferenceToHypothesis(
     turn.normalizedWords,
     turn.qariOnnxWords,
-    hypWords,
+    effectiveHypWords,
   );
 
   const wordGrades: WordGrade[] = [];
   let rasmCorrectCount = 0;
   let tashkeelCleanCount = 0;
+  let effectiveConfSum = 0;
 
   for (let i = 0; i < nRef; i += 1) {
     const uthmani = turn.uthmaniWords[i];
     const refNorm = turn.normalizedWords[i] ?? uthmani;
     const qariWord = turn.qariOnnxWords[i] ?? refNorm;
-    const conf = Math.max(0, Math.min(1, wordConfidences[i] ?? 0));
+    const tokenConf = Math.max(0, Math.min(1, wordConfidences[i] ?? 0));
     const hypIdx = alignedHypIndices[i];
+    const isFinalWordInTurn = i === nRef - 1;
 
     if (hypIdx === -1) {
+      effectiveConfSum += Math.min(tokenConf, 0.25);
       wordGrades.push({
         wordIndexInTurn: i,
         mushafWordPosition: turn.wordStartIdx + i + 1,
         uthmaniWord: uthmani,
         normalizedWord: refNorm,
         status: WordGradeStatus.MISSING,
-        tokenConfidence: conf,
+        tokenConfidence: tokenConf,
         matchedHypWord: null,
       });
       continue;
     }
 
-    const hypWord = hypWords[hypIdx];
+    const hypWord = effectiveHypWords[hypIdx];
+    const alignedDecodedConf =
+      effectiveHypConfs && hypIdx < effectiveHypConfs.length
+        ? Math.max(0, Math.min(1, effectiveHypConfs[hypIdx]))
+        : tokenConf;
     const rasmOk = matchesPhoneticRasm(hypWord, refNorm, qariWord);
     if (!rasmOk) {
+      effectiveConfSum += Math.min(tokenConf, 0.25);
       wordGrades.push({
         wordIndexInTurn: i,
         mushafWordPosition: turn.wordStartIdx + i + 1,
         uthmaniWord: uthmani,
         normalizedWord: refNorm,
         status: WordGradeStatus.WORD_ERROR,
-        tokenConfidence: conf,
+        tokenConfidence: tokenConf,
         matchedHypWord: hypWord,
       });
     } else {
       rasmCorrectCount += 1;
-      const hasTashkeelErr = findTashkeelMismatch(hypWord, refNorm, qariWord);
+      // Combine pre-tokenized posterior with actual emitted CTC word posterior so valid BPE
+      // tokenization differences (e.g. without sukoon tokens) never drop confidence to 0%.
+      const conf = Math.max(tokenConf, alignedDecodedConf);
+      effectiveConfSum += conf;
+      const hasTashkeelErr = findTashkeelMismatch(hypWord, refNorm, qariWord, isFinalWordInTurn);
       if (hasTashkeelErr) {
         wordGrades.push({
           wordIndexInTurn: i,
@@ -559,14 +840,9 @@ export function gradeDecodedWords(
 
   const sWord = rasmCorrectCount / nRef;
   const sTashkeel = rasmCorrectCount > 0 ? tashkeelCleanCount / nRef : 0.0;
-  let sConf = sWord;
-  if (wordConfidences.length > 0) {
-    let sum = 0;
-    for (let i = 0; i < nRef; i += 1) {
-      sum += Math.max(0, Math.min(1, wordConfidences[i] ?? 0));
-    }
-    sConf = Math.max(0, Math.min(1, sum / nRef));
-  }
+  const hasAnyConfSource =
+    wordConfidences.length > 0 || (effectiveHypConfs && effectiveHypConfs.length > 0);
+  const sConf = hasAnyConfSource ? Math.max(0, Math.min(1, effectiveConfSum / nRef)) : sWord;
 
   const rawScore = 100.0 * (0.55 * sWord + 0.25 * sTashkeel + 0.2 * sConf);
   const roundedScore = Math.round(rawScore * 10) / 10;
@@ -598,16 +874,17 @@ export function evaluateTurn(
   passThresholdPercent = 65.0,
   minWordAccuracy = 0.65,
 ): TurnEvaluationResult {
-  const hypWords = greedyCtcDecode(logprobs, vocab, blankId);
+  const decoded = greedyCtcDecodeWithConfidences(logprobs, vocab, blankId);
   const wordConfidences = computeSelectiveMonotonicTokenConfidences(turn, logprobs, vocab);
   return gradeDecodedWords(
     surah,
     ayah,
     turn,
-    hypWords,
+    decoded.words,
     wordConfidences,
     passThresholdPercent,
     minWordAccuracy,
+    decoded.wordConfidences,
   );
 }
 

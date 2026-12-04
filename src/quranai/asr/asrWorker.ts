@@ -43,9 +43,10 @@ let blankId = 1024;
 let unifiedSession: OrtNamespace.InferenceSession | null = null;
 let unifiedInitPromise: Promise<void> | null = null;
 
-// Rolling PCM window for incremental Live Tasmee' & Listen-and-Repeat reveal
-const MAX_STREAM_WINDOW_SAMPLES = 16_000 * 14; // Cap rolling window at 14s for fast <1.5s WASM passes
-const MIN_STREAM_SAMPLES = 16_000 * 0.45; // Wait for at least 450ms of audio before first decode
+// Rolling PCM window for incremental Live Tasmee' & Listen-and-Repeat reveal.
+// 6.5s keeps single-threaded WASM inference fast (~0.9-1.5s) while holding 6-12 words of context.
+const MAX_STREAM_WINDOW_SAMPLES = 16_000 * 6.5;
+const MIN_STREAM_SAMPLES = 16_000 * 0.35; // Wait for at least 350ms of audio before first decode
 let streamPcmChunks: Float32Array[] = [];
 let streamPcmTotalSamples = 0;
 let lastDecodedWords: string[] = [];
@@ -60,16 +61,18 @@ function appendStreamPcm(pcmChunk: Float32Array): Float32Array {
   if (pcmChunk.length > 0) {
     streamPcmChunks.push(pcmChunk);
     streamPcmTotalSamples += pcmChunk.length;
-    while (streamPcmTotalSamples > MAX_STREAM_WINDOW_SAMPLES && streamPcmChunks.length > 1) {
-      const removed = streamPcmChunks.shift();
-      if (removed) streamPcmTotalSamples -= removed.length;
-    }
   }
   const merged = new Float32Array(streamPcmTotalSamples);
   let offset = 0;
   for (let i = 0; i < streamPcmChunks.length; i += 1) {
     merged.set(streamPcmChunks[i], offset);
     offset += streamPcmChunks[i].length;
+  }
+  if (merged.length > MAX_STREAM_WINDOW_SAMPLES) {
+    const trimmed = merged.slice(merged.length - MAX_STREAM_WINDOW_SAMPLES);
+    streamPcmChunks = [trimmed];
+    streamPcmTotalSamples = trimmed.length;
+    return trimmed;
   }
   return merged;
 }
@@ -170,7 +173,7 @@ async function processStreamingChunk(requestId: number, pcmChunk: Float32Array):
     return;
   }
 
-  const prep = preprocessBatchUtterance(mergedPcm, 0.008);
+  const prep = preprocessBatchUtterance(mergedPcm, 0.004);
   if (prep.kind === 'no_speech') {
     self.postMessage({ type: 'STREAM_CHUNK_RESULT', requestId, decodedWords: lastDecodedWords });
     return;
@@ -203,7 +206,7 @@ async function gradeFullUtterance(
 ): Promise<void> {
   await ensureUnifiedSession(requestId);
 
-  const prep = preprocessBatchUtterance(payload.pcmFloat32, payload.minPeakRms ?? 0.014);
+  const prep = preprocessBatchUtterance(payload.pcmFloat32, payload.minPeakRms ?? 0.005);
 
   let evaluation;
   if (prep.kind === 'no_speech') {

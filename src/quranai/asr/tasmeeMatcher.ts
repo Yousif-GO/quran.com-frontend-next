@@ -4,6 +4,7 @@ const DIACRITICS_REGEX = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 const HAMZA_VARIANTS_REGEX = /[أإآٱءؤئ]/g;
 
 export const BASMALAH_RASMS = new Set(['بسم', 'لله', 'لرحمن', 'لرحيم']);
+export const ISTIADHAH_RASMS = new Set(['عوذ', 'بلله', 'لله', 'من', 'لشيطن', 'لرجيم']);
 const MIN_PREFIX_RASM_LEN = 3;
 const MAX_CATCH_UP_OFFSET = 8;
 const MAX_FAR_SINGLE_OFFSET = 6;
@@ -137,6 +138,18 @@ export function matchesMergedTwoWords(
   if (hr.length < 3 || jr.length < 3) return false;
   if (hr === jr || hr === jqr) return true;
 
+  // Handle Idgham Bila Ghunnah across word boundary (e.g. يَكُن لَّهُ -> يَكُلَّهُ)
+  const r1 = phoneticRasm(ref1Norm);
+  const r2Raw = phoneticRasm(ref2Norm);
+  const r2Silat =
+    r2Raw.length >= 3 && (r2Raw.endsWith('هو') || r2Raw.endsWith('هي'))
+      ? r2Raw.slice(0, -1)
+      : r2Raw;
+  if (hr === r1 + r2Silat) return true;
+  if (r1.endsWith('ن') && (r2Silat.startsWith('ل') || r2Silat.startsWith('ر'))) {
+    if (hr === r1.slice(0, -1) + r2Silat) return true;
+  }
+
   const hLex = lexicalSkeleton(hypWord);
   const jLex = lexicalSkeleton(joinedNorm);
   const jqLex = lexicalSkeleton(joinedQari);
@@ -207,20 +220,44 @@ export interface AyahRevealSpec {
 }
 
 function skipLeadingBasmalahIfNeeded(spec: AyahRevealSpec, hypWords: string[]): number {
-  if (spec.surah === 1 && spec.ayah === 1) return 0;
   if (spec.ayah !== 1 || hypWords.length < 2) return 0;
   let idx = 0;
-  let matched = 0;
-  while (idx < hypWords.length && idx < 4) {
-    const r = phoneticRasm(hypWords[idx]);
-    if (BASMALAH_RASMS.has(r)) {
-      matched += 1;
-      idx += 1;
-    } else {
-      break;
+
+  // 1. Skip optional Isti'adhah ("أعوذ بالله من الشيطان الرجيم") at start of Ayah 1
+  if (idx < hypWords.length && phoneticRasm(hypWords[idx]) === 'عوذ') {
+    let i = idx;
+    let matched = 0;
+    while (i < hypWords.length && i - idx < 5) {
+      if (ISTIADHAH_RASMS.has(phoneticRasm(hypWords[i]))) {
+        matched += 1;
+        i += 1;
+      } else {
+        break;
+      }
+    }
+    if (matched >= 2) {
+      idx = i;
     }
   }
-  return matched >= 2 ? idx : 0;
+
+  // 2. Skip optional Basmalah ("بسم الله الرحمن الرحيم") before Surahs 2..114 Ayah 1
+  if (spec.surah !== 1 && idx < hypWords.length) {
+    let i = idx;
+    let matched = 0;
+    while (i < hypWords.length && i - idx < 4) {
+      if (BASMALAH_RASMS.has(phoneticRasm(hypWords[i]))) {
+        matched += 1;
+        i += 1;
+      } else {
+        break;
+      }
+    }
+    if (matched >= 2) {
+      idx = i;
+    }
+  }
+
+  return idx;
 }
 
 function consumeAlreadyRevealedSubsequence(
@@ -260,9 +297,10 @@ function consumeAlreadyRevealedSubsequence(
       continue;
     }
 
-    // Look ahead slightly in ref[0..revealedCount) in case a previous word wasn't decoded
+    // Look ahead in ref[0..revealedCount): when refIdx === 0 (rolling window rolled past word 0),
+    // search all revealed words so long verses (e.g. 1:7, 2:282) re-anchor cleanly.
     let foundRef = -1;
-    const refEnd = Math.min(revealedCount, refIdx + 4);
+    const refEnd = refIdx === 0 ? revealedCount : Math.min(revealedCount, refIdx + 4);
     for (let r = refIdx + 1; r < refEnd; r += 1) {
       const rn = spec.normalizedWords[r] ?? spec.uthmaniWords[r];
       const rq = spec.qariOnnxWords[r] ?? rn;

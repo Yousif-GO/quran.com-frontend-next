@@ -16,7 +16,7 @@ import {
   computeNextRevealedCount,
   evaluateCrossAyahContinuation,
 } from '@/quranai/asr/tasmeeMatcher';
-import { BrowserMicRecorder } from '@/quranai/audio/micRecorder';
+import { BrowserMicRecorder, concatPcmChunks } from '@/quranai/audio/micRecorder';
 import {
   computeNextTasmeeStep,
   computeTasmeeRouteNavigationTarget,
@@ -136,6 +136,8 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
   const nextSpecRef = useRef<AyahRevealSpec | null>(null);
   const revealedCountRef = useRef(0);
   const isProcessingChunkRef = useRef(false);
+  const pendingStreamChunksRef = useRef<Float32Array[]>([]);
+  const drainStreamChunksRef = useRef<() => Promise<void>>(async () => undefined);
   const isAdvancingRef = useRef(false);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVoiceActiveMsRef = useRef(0);
@@ -161,6 +163,7 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
 
   const stopMicHardware = useCallback(() => {
     clearAdvanceTimer();
+    pendingStreamChunksRef.current = [];
     if (recorderRef.current) {
       recorderRef.current.stop();
       recorderRef.current = null;
@@ -274,6 +277,11 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
 
         // Scroll exact verse into view (supports multi-verse Mushaf lines and virtualized pages)
         scrollReaderToVerse(surah, ayah);
+
+        // Drain any live speech chunks buffered while this Ayah's metadata was loading
+        if (recorderRef.current?.isRecording() && pendingStreamChunksRef.current.length > 0) {
+          drainStreamChunksRef.current().catch(() => undefined);
+        }
 
         // Preload next Ayah spec (including across Surah boundaries for seamless continuation)
         const nextCoords = teacherRepository.getNextAyahCoords(surah, ayah);
@@ -422,13 +430,14 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
           );
           if (!navigated) {
             pendingCarryRef.current = null;
+            pendingStreamChunksRef.current = [];
+            await quranAsrClient.resetStream();
             dispatch(
               updateTasmeeState({
                 activeSurah: step.nextSurah,
                 activeAyah: step.nextAyah,
               }),
             );
-            await quranAsrClient.resetStream();
           }
           return;
         }
@@ -441,15 +450,25 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
 
         pendingCarryRef.current =
           carryCount > 0 ? { surah: step.nextSurah, ayah: step.nextAyah, count: carryCount } : null;
+        if (pendingStreamChunksRef.current.length > 2) {
+          pendingStreamChunksRef.current = pendingStreamChunksRef.current.slice(-2);
+        }
+        await quranAsrClient.resetStream();
         dispatch(
           updateTasmeeState({
             activeSurah: step.nextSurah,
             activeAyah: step.nextAyah,
           }),
         );
-        await quranAsrClient.resetStream();
       } finally {
         isAdvancingRef.current = false;
+        if (
+          recorderRef.current?.isRecording() &&
+          currentSpecRef.current &&
+          pendingStreamChunksRef.current.length > 0
+        ) {
+          drainStreamChunksRef.current().catch(() => undefined);
+        }
       }
     },
     [dispatch, mem.activeRange, navigateReaderIfNeeded, stopMicHardware],
@@ -497,45 +516,48 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
         },
       );
       await quranAsrClient.resetStream();
+      pendingStreamChunksRef.current = [];
 
       if (recorderRef.current) {
         recorderRef.current.stop();
         recorderRef.current = null;
       }
 
-      const recorder = new BrowserMicRecorder();
-      recorderRef.current = recorder;
+      const drainStreamChunks = async () => {
+        if (
+          isProcessingChunkRef.current ||
+          isAdvancingRef.current ||
+          advanceTimerRef.current !== null
+        ) {
+          return;
+        }
+        const initialSpec = currentSpecRef.current;
+        if (
+          !initialSpec ||
+          initialSpec.surah !== activeCoordsRef.current.surah ||
+          initialSpec.ayah !== activeCoordsRef.current.ayah
+        ) {
+          return;
+        }
 
-      await recorder.start({
-        chunkMs: 560,
-        speakerDrainGuardMs: 120,
-        onTelemetry: ({ rms, isVoiceActive }) => {
-          const now = performance.now();
-          if (isVoiceActive) {
-            if (lastVoiceActiveMsRef.current > 0 && now - lastVoiceActiveMsRef.current > 650) {
-              hadSilenceGapRef.current = true;
+        isProcessingChunkRef.current = true;
+        try {
+          while (pendingStreamChunksRef.current.length > 0) {
+            const spec = currentSpecRef.current;
+            if (
+              !spec ||
+              isAdvancingRef.current ||
+              advanceTimerRef.current !== null ||
+              spec.surah !== activeCoordsRef.current.surah ||
+              spec.ayah !== activeCoordsRef.current.ayah
+            ) {
+              break;
             }
-            lastVoiceActiveMsRef.current = now;
-            setVoiceEnergy(Math.min(1, Math.max(0.42, rms * 8)));
-          } else {
-            setVoiceEnergy(0);
-          }
-        },
-        onChunk: async (pcmChunk) => {
-          if (isProcessingChunkRef.current || isAdvancingRef.current) return;
-          const spec = currentSpecRef.current;
-          if (!spec) return;
-          if (
-            spec.surah !== activeCoordsRef.current.surah ||
-            spec.ayah !== activeCoordsRef.current.ayah
-          ) {
-            return;
-          }
 
-          isProcessingChunkRef.current = true;
-          try {
-            const decodedWords = await quranAsrClient.pushStreamingAudioChunk(pcmChunk);
-            if (!decodedWords.length) return;
+            const batch = concatPcmChunks(pendingStreamChunksRef.current.splice(0));
+            // eslint-disable-next-line no-await-in-loop
+            const decodedWords = await quranAsrClient.pushStreamingAudioChunk(batch);
+            if (!decodedWords.length) continue;
 
             // Re-verify active spec didn't change while awaiting ASR worker
             if (
@@ -543,7 +565,7 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
               isAdvancingRef.current ||
               advanceTimerRef.current !== null
             ) {
-              return;
+              break;
             }
 
             const prevCount = revealedCountRef.current;
@@ -571,7 +593,7 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
                   advanceTimerRef.current = null;
                   advanceToNextAyah(0).catch(() => undefined);
                 }, 260);
-                return;
+                break;
               }
             }
 
@@ -591,12 +613,42 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
                     totalWordsInVerse: spec.uthmaniWords.length,
                   }),
                 );
+                // eslint-disable-next-line no-await-in-loop
                 await advanceToNextAyah(carry);
+                break;
               }
             }
-          } finally {
-            isProcessingChunkRef.current = false;
           }
+        } finally {
+          isProcessingChunkRef.current = false;
+        }
+      };
+      drainStreamChunksRef.current = drainStreamChunks;
+
+      const recorder = new BrowserMicRecorder();
+      recorderRef.current = recorder;
+
+      await recorder.start({
+        chunkMs: 560,
+        speakerDrainGuardMs: 120,
+        onTelemetry: ({ rms, isVoiceActive }) => {
+          const now = performance.now();
+          if (isVoiceActive) {
+            if (lastVoiceActiveMsRef.current > 0 && now - lastVoiceActiveMsRef.current > 650) {
+              hadSilenceGapRef.current = true;
+            }
+            lastVoiceActiveMsRef.current = now;
+            setVoiceEnergy(Math.min(1, Math.max(0.42, rms * 8)));
+          } else {
+            setVoiceEnergy(0);
+          }
+        },
+        onChunk: (pcmChunk) => {
+          pendingStreamChunksRef.current.push(pcmChunk);
+          if (pendingStreamChunksRef.current.length > 14) {
+            pendingStreamChunksRef.current.shift();
+          }
+          drainStreamChunks().catch(() => undefined);
         },
       });
 
@@ -643,6 +695,7 @@ const LiveTasmeeDock: React.FC<LiveTasmeeDockProps> = ({
     if (!target) return;
     clearAdvanceTimer();
     pendingCarryRef.current = null;
+    pendingStreamChunksRef.current = [];
     const wasListening = tasmee.stage === TasmeeStage.LISTENING;
     const navigated = navigateReaderIfNeeded(target.surah, target.ayah, wasListening);
     if (!navigated) {

@@ -14,21 +14,52 @@ export interface MicRecorderOptions {
   onTelemetry?: (telemetry: MicTelemetry) => void;
 }
 
+/**
+ * Concatenate queued 16 kHz mono PCM chunks into one contiguous Float32Array
+ * so slow WASM inference passes never drop live speech audio.
+ */
+export function concatPcmChunks(chunks: Float32Array[]): Float32Array {
+  if (chunks.length === 0) return new Float32Array(0);
+  if (chunks.length === 1) return chunks[0];
+  let total = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    total += chunks[i].length;
+  }
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    merged.set(chunks[i], offset);
+    offset += chunks[i].length;
+  }
+  return merged;
+}
+
 function downsampleTo16k(input: Float32Array, sourceRate: number): Float32Array {
   if (sourceRate === SAMPLE_RATE) return new Float32Array(input);
   const ratio = sourceRate / SAMPLE_RATE;
   const newLength = Math.max(1, Math.floor(input.length / ratio));
   const output = new Float32Array(newLength);
-  for (let i = 0; i < newLength; i += 1) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let sum = 0;
-    let count = 0;
-    for (let j = start; j < end; j += 1) {
-      sum += input[j];
-      count += 1;
+  // Exact integer boxcar for 48k -> 16k; linear interpolation for fractional rates like 44.1k
+  if (Math.abs(ratio - Math.round(ratio)) < 1e-4) {
+    const step = Math.round(ratio);
+    for (let i = 0; i < newLength; i += 1) {
+      const start = i * step;
+      const end = Math.min(input.length, start + step);
+      let sum = 0;
+      for (let j = start; j < end; j += 1) {
+        sum += input[j];
+      }
+      output[i] = sum / Math.max(1, end - start);
     }
-    output[i] = count > 0 ? sum / count : 0;
+  } else {
+    for (let i = 0; i < newLength; i += 1) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const s0 = input[idx] ?? 0;
+      const s1 = input[Math.min(input.length - 1, idx + 1)] ?? s0;
+      output[i] = s0 + (s1 - s0) * frac;
+    }
   }
   return output;
 }
@@ -56,6 +87,8 @@ export class BrowserMicRecorder {
 
   private ignoreUntilMs = 0;
 
+  private ambientNoiseRms = 0.003;
+
   public async start(options: MicRecorderOptions = {}): Promise<void> {
     this.stop();
 
@@ -64,7 +97,7 @@ export class BrowserMicRecorder {
     }
 
     const chunkSamples = Math.round((SAMPLE_RATE * (options.chunkMs ?? 560)) / 1000);
-    const vadThreshold = options.vadThreshold ?? 0.015;
+    const vadThreshold = options.vadThreshold ?? 0.007;
     const drainGuardMs = options.speakerDrainGuardMs ?? 220;
 
     this.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -89,6 +122,7 @@ export class BrowserMicRecorder {
     this.chunkBuffer = [];
     this.fullTurnSamples = [];
     this.waveformBars = new Array(12).fill(0.08);
+    this.ambientNoiseRms = 0.003;
     this.active = true;
     this.ignoreUntilMs = performance.now() + drainGuardMs;
 
@@ -107,12 +141,20 @@ export class BrowserMicRecorder {
         this.chunkBuffer.push(s);
       }
       const rms = Math.sqrt(sumSq / Math.max(1, pcm16k.length));
-      const normBar = Math.max(0.08, Math.min(1, rms * 7.5));
+      const effectiveVadThreshold = Math.max(
+        vadThreshold,
+        Math.min(0.018, this.ambientNoiseRms * 2.2),
+      );
+      const isVoiceActive = rms >= effectiveVadThreshold;
+      if (!isVoiceActive && rms < 0.015) {
+        this.ambientNoiseRms = 0.94 * this.ambientNoiseRms + 0.06 * rms;
+      }
+      const normBar = Math.max(0.08, Math.min(1, rms * 9.0));
       this.waveformBars = [...this.waveformBars.slice(1), normBar];
 
       options.onTelemetry?.({
         rms,
-        isVoiceActive: rms >= vadThreshold,
+        isVoiceActive,
         waveformBars: this.waveformBars,
       });
 

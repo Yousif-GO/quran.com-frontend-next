@@ -10,9 +10,11 @@ import {
 } from '@/quranai/asr/melPreprocessor';
 import {
   computeStarsFromGrade,
+  evaluateTurn,
   findTashkeelMismatch,
   gradeDecodedWords,
   greedyCtcDecode,
+  greedyCtcDecodeWithConfidences,
   matchesPhoneticRasm,
   parseVocabBundle,
   phoneticRasm,
@@ -22,6 +24,7 @@ import {
   computeNextRevealedCount,
   evaluateCrossAyahContinuation,
 } from '@/quranai/asr/tasmeeMatcher';
+import { concatPcmChunks } from '@/quranai/audio/micRecorder';
 import {
   buildFullQuranJuzNodes,
   buildSurahJourneyPlan,
@@ -793,5 +796,261 @@ describe('QuranAI.live On-Device ASR & Memorization Engine', () => {
         isTargetInDom: false,
       }),
     ).toBe('/page/604');
+  });
+
+  it('scores Surahs 1, 112, 113, 114 accurately with Silat Ha, sukoon-free BPE confidences, Wasl/Idgham, Istiadhah+Basmalah & lossless PCM queuing', () => {
+    // 1. Silat Ha (Uthmani small-waw / small-ya like 112:4 لَّهُۥ -> لَّهُو vs ONNX لَهُ)
+    expect(matchesPhoneticRasm('لَهُ', 'لَّهُو')).toBe(true);
+    expect(matchesPhoneticRasm('لَّهُو', 'لَهُ')).toBe(true);
+    expect(matchesPhoneticRasm('بِهِ', 'بِهِي')).toBe(true);
+    // Strict Makharij check remains intact
+    expect(matchesPhoneticRasm('لهو', 'هو')).toBe(false);
+
+    // 2. Surah 112:4 under minshawi_teacher where normalized & qariOnnx both contain لَّهُو
+    const turn112A4: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 4,
+      qariStartSec: 0,
+      qariEndSec: 3,
+      kidsStartSec: 0,
+      kidsEndSec: 0,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['وَلَمْ', 'يَكُن', 'لَّهُۥ', 'كُفُوًا', 'أَحَدٌۢ'],
+      normalizedWords: ['وَلَمْ', 'يَكُن', 'لَّهُو', 'كُفُوًا', 'أَحَدٌ'],
+      qariOnnxWords: ['وَلَمْ', 'يَكُن', 'لَّهُو', 'كُفُوًا', 'أَحَدٌ'],
+      tokenIds: [],
+    };
+    const res112A4 = gradeDecodedWords(
+      112,
+      4,
+      turn112A4,
+      ['وَلَم', 'يَكُن', 'لَهُ', 'كُفُوَا', 'أَحَدُ'], // Waqf on أحد + Madd al-Iwad on كفوا + Silat Ha on له
+      Float32Array.from([0.99, 0.99, 0.99, 0.99, 0.99]),
+      80,
+      0.72,
+    );
+    expect(res112A4.passed).toBe(true);
+    expect(res112A4.scorePercent).toBeGreaterThanOrEqual(95);
+    expect(res112A4.wordGrades.every((g) => g.status === WordGradeStatus.CORRECT)).toBe(true);
+
+    // 3. Idgham Bila Ghunnah (112:4 يَكُن لَّهُ -> يَكُلَّهُ) & Wasl merge (113:2 مِن شَرِّ -> مِنشَرِّ)
+    const idghamRes = gradeDecodedWords(
+      112,
+      4,
+      turn112A4,
+      ['وَلَم', 'يَكُلَّهُ', 'كُفُوًا', 'أَحَدٌ'],
+      Float32Array.from([0.98, 0.98, 0.98, 0.98, 0.98]),
+      80,
+      0.72,
+    );
+    expect(idghamRes.passed).toBe(true);
+    expect(idghamRes.wordGrades[1].status).toBe(WordGradeStatus.CORRECT);
+    expect(idghamRes.wordGrades[2].status).toBe(WordGradeStatus.CORRECT);
+
+    const turn113A2: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 3,
+      qariStartSec: 0,
+      qariEndSec: 2,
+      kidsStartSec: 0,
+      kidsEndSec: 0,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['مِن', 'شَرِّ', 'مَا', 'خَلَقَ'],
+      normalizedWords: ['مِن', 'شَرِّ', 'مَا', 'خَلَقَ'],
+      qariOnnxWords: ['مِن', 'شَرِّ', 'مَا', 'خَلَقَ'],
+      tokenIds: [],
+    };
+    const waslRes = gradeDecodedWords(
+      113,
+      2,
+      turn113A2,
+      ['مِنشَرِّ', 'مَا', 'خَلَقَ'],
+      Float32Array.from([0.97, 0.97, 0.97, 0.97]),
+      80,
+      0.72,
+    );
+    expect(waslRes.passed).toBe(true);
+    expect(waslRes.wordGrades.every((g) => g.status === WordGradeStatus.CORRECT)).toBe(true);
+
+    // 4. Sukoon-free BPE decode confidences prevent false penalty when tokenIds use sukoon IDs
+    const vocabBundle = parseVocabBundle({
+      '▁وَلَم': 10,
+      '▁يَكُن': 11,
+      '▁لَهُ': 12,
+      '▁وَلَمْ': 500, // Pre-tokenized sukoon token ID never emitted by ONNX!
+      '<blk>': 1024,
+    });
+    const mkFrame = (tok: number) => {
+      const f = new Float32Array(1025).fill(-12);
+      f[tok] = -0.02; // exp(-0.02) ~ 0.98
+      return f;
+    };
+    const logprobs = [mkFrame(10), mkFrame(1024), mkFrame(11), mkFrame(1024), mkFrame(12)];
+    const decWithConf = greedyCtcDecodeWithConfidences(logprobs, vocabBundle.ctcTokens, 1024);
+    expect(decWithConf.words).toEqual(['وَلَم', 'يَكُن', 'لَهُ']);
+    expect(decWithConf.wordConfidences[0]).toBeGreaterThan(0.95);
+
+    const sukoonTurn: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 2,
+      qariStartSec: 0,
+      qariEndSec: 2,
+      kidsStartSec: 0,
+      kidsEndSec: 0,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['وَلَمْ', 'يَكُن', 'لَّهُۥ'],
+      normalizedWords: ['وَلَمْ', 'يَكُن', 'لَّهُو'],
+      qariOnnxWords: ['وَلَمْ', 'يَكُن', 'لَّهُو'],
+      tokenIds: [500, 11, 12], // token 500 never appears in logprobs!
+    };
+    const evaluated = evaluateTurn(
+      112,
+      4,
+      sukoonTurn,
+      logprobs,
+      vocabBundle.ctcTokens,
+      1024,
+      90, // STRICT 90%!
+      0.85,
+    );
+    expect(evaluated.passed).toBe(true);
+    expect(evaluated.scorePercent).toBeGreaterThanOrEqual(96);
+
+    // 5. Leading Isti'adhah + Basmalah stripped on Ayah 1 of Surahs 112/113/114 (and Isti'adhah on 1:1)
+    const turn112A1: TurnSpec = {
+      turnIndex: 0,
+      totalTurns: 1,
+      wordStartIdx: 0,
+      wordEndIdx: 3,
+      qariStartSec: 0,
+      qariEndSec: 2,
+      kidsStartSec: 0,
+      kidsEndSec: 0,
+      contiguousPlayback: true,
+      cutReason: 'end',
+      uthmaniWords: ['قُلْ', 'هُوَ', 'ٱللَّهُ', 'أَحَدٌ'],
+      normalizedWords: ['قُلْ', 'هُوَ', 'اللَّهُ', 'أَحَدٌ'],
+      qariOnnxWords: ['قُلْ', 'هُوَ', 'اللَّهُ', 'أَحَدٌ'],
+      tokenIds: [],
+    };
+    const withOpening = gradeDecodedWords(
+      112,
+      1,
+      turn112A1,
+      [
+        'أعوذ',
+        'بالله',
+        'من',
+        'الشيطان',
+        'الرجيم',
+        'بسم',
+        'الله',
+        'الرحمن',
+        'الرحيم',
+        'قُل',
+        'هُوَ',
+        'اللَّهُ',
+        'أَحَدٌ',
+      ],
+      Float32Array.from([0.96, 0.96, 0.96, 0.96]),
+      80,
+      0.72,
+    );
+    expect(withOpening.passed).toBe(true);
+    expect(withOpening.scorePercent).toBeGreaterThanOrEqual(95);
+
+    const spec112A1: AyahRevealSpec = {
+      surah: 112,
+      ayah: 1,
+      uthmaniWords: turn112A1.uthmaniWords,
+      normalizedWords: turn112A1.normalizedWords,
+      qariOnnxWords: turn112A1.qariOnnxWords,
+    };
+    expect(
+      computeNextRevealedCount(spec112A1, 0, [
+        'أعوذ',
+        'بالله',
+        'من',
+        'الشيطان',
+        'الرجيم',
+        'بسم',
+        'الله',
+        'الرحمن',
+        'الرحيم',
+        'قُل',
+        'هُوَ',
+        'اللَّهُ',
+        'أَحَدٌ',
+      ]),
+    ).toBe(4);
+
+    // 6. Rolling 6.5s window re-anchors cleanly on long verse 1:7 after early words scroll out
+    const spec1A7: AyahRevealSpec = {
+      surah: 1,
+      ayah: 7,
+      uthmaniWords: [
+        'صِرَٰطَ',
+        'ٱلَّذِينَ',
+        'أَنْعَمْتَ',
+        'عَلَيْهِمْ',
+        'غَيْرِ',
+        'ٱلْمَغْضُوبِ',
+        'عَلَيْهِمْ',
+        'وَلَا',
+        'ٱلضَّآلِّينَ',
+      ],
+      normalizedWords: [
+        'صِرَاطَ',
+        'الَّذِينَ',
+        'أَنْعَمْتَ',
+        'عَلَيْهِمْ',
+        'غَيْرِ',
+        'الْمَغْضُوبِ',
+        'عَلَيْهِمْ',
+        'وَلَا',
+        'الضَّالِّينَ',
+      ],
+      qariOnnxWords: [
+        'صِرَاطَ',
+        'الَّذِينَ',
+        'أَنْعَمْتَ',
+        'عَلَيْهِمْ',
+        'غَيْرِ',
+        'الْمَغْضُوبِ',
+        'عَلَيْهِمْ',
+        'وَلَا',
+        'الضَّالِّينَ',
+      ],
+    };
+    // Words 0..3 already revealed; rolling window now only holds words 2..8
+    const afterWindowSlide = computeNextRevealedCount(spec1A7, 4, [
+      'أَنْعَمْتَ',
+      'عَلَيْهِم',
+      'غَيْرِ',
+      'الْمَغْضُوبِ',
+      'عَلَيْهِم',
+      'وَلَا',
+      'الضَّالِّينَ',
+    ]);
+    expect(afterWindowSlide).toBe(9);
+
+    // 7. Lossless PCM chunk concatenation preserves exact sample sequence
+    const merged = concatPcmChunks([
+      Float32Array.from([0.1, 0.2]),
+      Float32Array.from([0.3, 0.4, 0.5]),
+      Float32Array.from([0.6]),
+    ]);
+    expect(Array.from(merged).map((v) => Number(v.toFixed(1)))).toEqual([
+      0.1, 0.2, 0.3, 0.4, 0.5, 0.6,
+    ]);
   });
 });
